@@ -87,8 +87,13 @@ class TestToMeters(unittest.TestCase):
 
 
 class TestGLB(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not os.path.exists(GLB):
+            raise unittest.SkipTest(
+                f"{GLB} absent : generer avec build_glb (voir README)")
+
     def test_fichier_valide(self):
-        self.assertTrue(os.path.exists(GLB))
         with open(GLB, "rb") as f:
             magic, version, length = struct.unpack("<III", f.read(12))
         self.assertEqual(magic, 0x46546C67)  # 'glTF'

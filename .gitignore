@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 model_raw/hatsune-mega-mix.zip
 model_raw/miku_megamix.glb
+data/annuaire.json
+data/journal.json
+data/social.json
+

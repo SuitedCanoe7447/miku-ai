@@ -29,6 +29,8 @@ c'est LE point qui rend le skinning exact
 ## Utilisation
 
 ```bash
+pip install -r requirements.txt
+
 # régénérer le GLB
 python3 -c "
 from miku.avatar.fbx import FBXScene
@@ -229,7 +231,10 @@ python3 -m miku.avatar.serve2 --nom CHARA-01 --post 7310 --cortex  # Chara, taqu
 - Le mapping des textures n'est PAS possible depuis ce FBX
   (chemins génériques sans nom de fichier) — prévoir un glTF Sketchfab.
 
-## Licence du modèle
+## Licences
 
-**« Hatsune Mega Mix »** par **oscar3dmodel** sur Sketchfab —
-licence **CC Attribution 4.0**. Crédit requis pour tout usage.
+- **Code** (Python, C#, HTML) : licence MIT — voir `LICENSE`.
+- **Modèle 3D, textures, GLB dérivés** : attribution et contraintes détaillées
+  dans `CREDITS.md` (``« Hatsune Mega Mix »`` par oscar3dmodel sur Sketchfab,
+  licence CC Attribution 4.0 — crédit requis pour tout usage ; personnage
+  Hatsune Miku soumis à la Piapro Character License, usage non commercial).
