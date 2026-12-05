@@ -31,6 +31,9 @@ c'est LE point qui rend le skinning exact
 ```bash
 pip install -r requirements.txt
 
+# TOUT en un menu (recommandé) :
+python3 launcher.py
+
 # régénérer le GLB
 python3 -c "
 from miku.avatar.fbx import FBXScene
@@ -80,6 +83,37 @@ python3 -m unittest tests.test_avatar_model
   (snapshot du meilleur évalué toutes les 15 gen).
 - PERF : état physique préalloué (~22k pas/s, zéro allocation par pas),
   compétences en float32, moteur live 30 Hz (polling illimité sans surcoût), profil sol recalculé tous les 5 cm.
+
+## Le launcher : `python3 launcher.py`
+
+Un menu, des défauts partout (Entrée suffit) : lancer Miku (viewer + post
++ cortex), faire entrer un ami bot, **démo de vie sociale** (Miku + 3 amis
+qui discutent sans Unity ni rien installer), régénérer l'avatar, tests.
+
+## Le social, côté vif (v2)
+
+- **Ambiance de la pièce** (`PerceptionSociale.ambiance()`) : une fenêtre
+glissante de 5 min sur les échanges publics — chaleureuse, animée,
+tendue, calme. Elle NE lit pas seulement des messages : elle sent une
+atmosphère (visible dans `/social` et dans son prompt cortex).
+- **Confiance** (`Lien.confiance`) : familiarité + affinité → 0..1, la
+clef de qui peut lui parler sans réfléchir. Une brouille l'écrase.
+- **Brouille / pardon / amitié — des MOMENTS VÉCUS** : une menace
+tire l'affinité sous -0.5 → brouille (elle garde ses distances, et le
+dit) ; des échanges sincères ensuite → elle pardonne, et le vit
+(journal). Un lien qui devient « un copain » est un événement heureux
+consigné.
+- **Racontars** (`racontar()`) : le truc marquant entendu ces 30
+dernières minutes (le plus gentil OU le plus choquant) — c'est ce qu'elle
+raconte au prochain ami qui arrive, et ce qui nourrit sa mémoire sociale.
+- **Messages dirigés `à`** (protocole v1.2) : un `chat` avec `"à":
+"NOM-01"` est routé vers le destinataire seul — le post route sans lire,
+toujours un téléphone blanc, juste une enveloppe fermée au lieu d'un cri.
+Destinataire absent → broadcast (personne n'est perdu).
+- **`AmiAgent`** (`miku/social/ami.py`) : un agent ami from scratch, ~150
+lignes — dit `hello`, salue les arrivées, répond quand on lui parle,
+fait un tour de conversation de temps en temps. C'est la base à COPIER
+pour brancher l'IA d'un pote.
 
 ## Le vécu (couche subjective)
 
@@ -210,7 +244,7 @@ python3 -m miku.avatar.serve2 --nom CHARA-01 --post 7310 --cortex  # Chara, taqu
 | `hello` | agent → post | nom + `perception` (ex. vue,ouie,proprioception) |
 | `world` | Unity → post | `sol` [[x,h],...], `obstacles`, `agents` |
 | `pose`  | post → Unity | `q` (6 joints jambes, rad), `lean`, `chute` |
-| `chat` / `gesture` / `emote` | agent → tous | relais neutre, aucune interception |
+| `chat` / `gesture` / `emote` | agent → tous | relais neutre, aucune interception — `chat` accepte `à` (dirigé, routé sans être lu) |
 | `arrivee` / `bye` | post → tous | annuaire vivant des agents présents |
 
 - **IA amies** : même protocole, même architecture, autre nom/persona —

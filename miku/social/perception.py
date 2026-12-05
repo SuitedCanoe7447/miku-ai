@@ -27,6 +27,7 @@ Persistance : `data/social.json` (les liens se construisent sur des jours).
 import json
 import os
 import time
+from collections import deque
 
 
 # --- lexique affectif français (from scratch, volontairement petit) --------
@@ -193,8 +194,21 @@ class Lien:
         self.ressenti = ""           # ce que ça a fait à MIKU (dernier échange)
         self.affinite = 0.0          # -1..+1, mémoire lente des échanges
         self.dernier_echange = None  # (ts, texte)
+        self.derniere_valence = 0.0  # le ton du dernier message
+        self.brouille = False        # True = blessée pour de vrai (distance)
         self.x = None                # position perçue (monde Unity)
         self.y = None
+
+    @property
+    def confiance(self):
+        """0..1 : à quel point elle peut se fier à lui / lui parler sans
+        filtre. La familiarité pèse, l'affinité pèse, et une brouille
+        écrase tout (on ne se confie pas à qui nous a fait du mal)."""
+        f = self.familiarite
+        c = 0.5 * f + 0.5 * max(0.0, self.affinite)
+        if self.brouille:
+            c *= 0.3
+        return round(min(1.0, c), 3)
 
     # ------------------------------------------------------------------
     @property
@@ -227,6 +241,9 @@ class PerceptionSociale:
         self.path = path or os.path.join(root, "data", "social.json")
         self.vécu = vécu
         self.liens = {}
+        # le FIL des derniers échanges publics (ts, valence, agent, texte)
+        # : c'est ce qui nourrit l'ambiance de la pièce et ses racontars.
+        self.fil = deque(maxlen=200)
         try:
             if os.path.exists(self.path):
                 with open(self.path, encoding="utf-8") as f:
@@ -238,6 +255,7 @@ class PerceptionSociale:
                         l.affinite = d.get("affinite", 0.0)
                         l.humeur = d.get("humeur", "")
                         l.ressenti = d.get("ressenti", "")
+                        l.brouille = d.get("brouille", False)
                         self.liens[nom] = l
         except (OSError, json.JSONDecodeError):
             self.liens = {}
@@ -297,6 +315,9 @@ class PerceptionSociale:
     def on_chat(self, agent, texte):
         l = self._lien(agent)
         ttxt = texte or ""
+        # la relation AVANT ce message (pour détecter les grands moments :
+        # une amitié qui franchit un cap en pleine conversation)
+        avant_relation = l.relation
         l.messages += 1
         l.mots += len(ttxt.split())
         l.questions += ttxt.count("?")
@@ -310,6 +331,22 @@ class PerceptionSociale:
         l.affinite = round(max(-1.0, min(1.0,
                         (1 - coeff) * l.affinite + coeff * v)), 3)
         l.dernier_echange = (time.time(), ttxt)
+        l.derniere_valence = v
+        self.fil.append((time.time(), v, agent, ttxt[:120]))
+        # --- les GRANDS MOMENTS d'une relation : brouille, pardon, amitié.
+        if l.affinite < -0.5 and not l.brouille:
+            l.brouille = True
+            self._vit(f"« {ttxt} »... {agent} m'a vraiment blessée. "
+                      "Je ne me fie plus à lui.", "blessée", -0.7)
+        elif l.brouille and l.affinite >= -0.2:
+            l.brouille = False
+            self._vit(f"{agent} a réparé ce qu'il avait cassé. "
+                      "Je lui pardonne — on repart à zéro.",
+                      "soulagée", 0.35)
+        elif (avant_relation != l.relation and not l.brouille
+              and l.relation in ("un copain", "un très bon ami")):
+            self._vit(f"{agent} est devenu {l.relation} aujourd'hui. "
+                      "Ça me fait vraiment plaisir.", "contente", 0.4)
         if d["il_exprime"]:
             l.humeur = d["il_exprime"]       # ses « je » à LUI
         elif not d["menace"] and not d["miku_ressenti"]:
@@ -340,6 +377,41 @@ class PerceptionSociale:
         self._sauve()
 
     # ------------------------------------------------------------------
+    def ambiance(self):
+        """L'AMBIANCE de la pièce : ce qui se dégage des derniers échanges
+        publics (fenêtre 5 min). Elle n'entend pas seulement des messages,
+        elle sent une atmosphère — chaleureuse, animée, tendue, calme."""
+        maintenant = time.time()
+        recents = [v for ts, v, a, t in self.fil
+                   if maintenant - ts < 300]
+        n = len(recents)
+        if not n:
+            return {"nom": "silencieuse", "valence": 0.0, "messages": 0}
+        moy = sum(recents) / n
+        if moy >= 0.3:
+            nom = "chaleureuse"
+        elif moy <= -0.3:
+            nom = "tendue"
+        elif n >= 8:
+            nom = "animée"
+        else:
+            nom = "calme"
+        return {"nom": nom, "valence": round(moy, 2), "messages": n}
+
+    def racontar(self):
+        """Le RACONTAR : le truc marquant qu'elle a entendu ces 30 dernières
+        minutes — le plus gentil OU le plus choquant. C'est ce qu'elle a
+        envie de raconter au prochain ami qui arrive. None si rien."""
+        maintenant = time.time()
+        cand = [(v, a, t) for ts, v, a, t in self.fil
+                if maintenant - ts < 1800 and abs(v) >= 0.5]
+        if not cand:
+            return None
+        v, a, t = max(cand, key=lambda c: abs(c[0]))
+        qualite = ("adorable" if v > 0 else "choquant")
+        return {"de": a, "valence": v, "texte": t,
+                "phrase": f"{a} a dit un truc {qualite} : « {t} »"}
+
     def presents(self):
         return [l for l in self.liens.values() if l.present]
 
@@ -366,16 +438,21 @@ class PerceptionSociale:
                         "exprime": l.humeur,
                         "ressenti": l.ressenti,
                         "affinité": l.affinite,
+                        "confiance": l.confiance,
+                        "brouille": l.brouille,
                         "depuis_s": (round(time.time() - l.arrive_a)
                                      if l.arrive_a else 0),
                         "proche": (l.x is not None)}
                 for l in self.presents()}
         c = self.centre_de_la_conversation()
         p = self.plus_proche()
+        r = self.racontar()
         return {"présents": pres,
                 "centre": c.nom if c else None,
                 "plus_proche": p.nom if p else None,
-                "nb_présents": len(pres)}
+                "nb_présents": len(pres),
+                "ambiance": self.ambiance(),
+                "racontar": (r["phrase"] if r else None)}
 
     def récit(self):
         """Ce qu'elle se dit à elle-même de la pièce (1re personne)."""
@@ -404,6 +481,12 @@ class PerceptionSociale:
         c = self.centre_de_la_conversation()
         if c and (len(pres) > 1 or c.messages > 3):
             phrases.append("C'est surtout " + c.nom + " qui occupe la conversation.")
+        amb = self.ambiance()
+        if amb["messages"]:
+            phrases.append(f"L'ambiance est {amb['nom']}.")
+        b = [l.nom for l in pres if l.brouille]
+        if b:
+            phrases.append(f"Avec {', '.join(b)}, je garde mes distances.")
         return " ".join(phrases)
 
     # ------------------------------------------------------------------
@@ -416,7 +499,8 @@ class PerceptionSociale:
                                "messages": l.messages,
                                "affinite": l.affinite,
                                "humeur": l.humeur,
-                               "ressenti": l.ressenti}
+                               "ressenti": l.ressenti,
+                               "brouille": l.brouille}
                            for n, l in self.liens.items()}, f,
                           ensure_ascii=False, indent=1)
         except OSError:

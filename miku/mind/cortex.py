@@ -221,6 +221,27 @@ class CortexExterne:
                   else {"emotion": "calme", "phrase": "Ça va."})
         piece = (self.perception.récit() if self.perception
                  else "quelques gens autour")
+        # l'atmosphère et la confiance : elle sait dans quelle pièce elle est,
+        # et à qui elle peut parler sans réfléchir à chaque mot.
+        extra = ""
+        if self.perception is not None:
+            try:
+                amb = self.perception.ambiance()
+                if amb["messages"]:
+                    extra += (f"L'ambiance de la pièce est {amb['nom']}.\n")
+                lien = self.perception.liens.get(de)
+                if lien is not None:
+                    if lien.brouille:
+                        extra += (f"Attention : {de} t'a blessée — reste "
+                                  "sur tes gardes, polie mais distante.\n")
+                    elif lien.confiance >= 0.7:
+                        extra += (f"{de} est {lien.relation} : tu peux "
+                                  "parler franchement.\n")
+                r = self.perception.racontar()
+                if r and r["de"] != de:
+                    extra += (f"Tu as entendu ça plus tôt : {r['phrase']}\n")
+            except Exception:
+                pass
         fil = "\n".join(f"- {qui} a dit : {quoi}"
                         for qui, quoi in list(self.recentes)[-6:]
                         if qui and quoi)
@@ -234,6 +255,7 @@ class CortexExterne:
             f"Ton humeur du moment : tu te sens {moment['emotion']} "
             f"({moment['phrase']})\n"
             f"La pièce : {piece}\n"
+            f"{extra}"
             f"Ce qui s'est dit dernièrement :\n{fil or '- (le silence)'}\n"
             f"{de} vient de te dire : « {texte} »\n"
             "Réponds en UNE phrase courte (20 mots max), en français, sans guillemets : juste ce que tu répondrais "

@@ -8,9 +8,9 @@ d'autres IA pareilles (et humains). MIKU-LINK post est le canal unique :
     `gesture`, `emote`, `bye` ;
   - tout est en JSON, une ligne par message, 127.0.0.1 par défaut.
 
-Types v1.1 :
+Types v1.2 :
   hello   {proto, agent, perception, langues}
-  chat    {de, texte}
+  chat    {de, texte, à}   (« à » optionnel : message dirigé, routé sans lu)
   gesture {de, geste, intensité}
   emote   {de, émotion}
   world   {sol: [[x,h],...], obstacles: [...], agents: [{nom,x,y},...]}
@@ -188,9 +188,28 @@ class MikuLinkPost:
                 # mémoire affective : je me souviens de qui paraissait quoi
                 self._souvenir(msg.get("agent", msg.get("de", "?")),
                                humeur=msg.get("emotion", ""))
-            # relais neutre à tous les AUTRES agents (chat entre IA amies)...
-            self.broadcast(t, sauf=conn, **{k: v for k, v in msg.items()
-                                            if k != "type"})
+            cible = msg.get("à") or msg.get("a")
+            if t == "chat" and cible:
+                # MESSAGE DIRIGÉ : « à » désigne qui doit l'entendre. Le post
+                # route, il ne lit pas et ne garde rien — toujours un
+                # téléphone blanc, juste une enveloppe fermée au lieu d'un
+                # cri dans la pièce. Sans destinataire trouvé, on retombe
+                # sur le broadcast (personne n'est perdu).
+                dest = [c for c, info in self.clients.items()
+                        if info.get("agent", "?") == cible]
+                if dest:
+                    with self.lock:
+                        for c in dest:
+                            self.send(c, t, **{k: v for k, v in msg.items()
+                                               if k != "type"})
+                else:
+                    self.broadcast(t, sauf=conn,
+                                   **{k: v for k, v in msg.items()
+                                      if k != "type"})
+            else:
+                # relais neutre à tous les AUTRES agents (chat entre IA amies)...
+                self.broadcast(t, sauf=conn, **{k: v for k, v in msg.items()
+                                                if k != "type"})
         self._ecouter(t, msg, conn)
 
     # ------------------------------------------------------------------
