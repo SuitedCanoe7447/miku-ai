@@ -90,6 +90,46 @@ Un menu, des défauts partout (Entrée suffit) : lancer Miku (viewer + post
 + cortex), faire entrer un ami bot, **démo de vie sociale** (Miku + 3 amis
 qui discutent sans Unity ni rien installer), régénérer l'avatar, tests.
 
+## Elle comprend le monde 3D (carte mentale)
+
+`miku/social/carte.py` — le `world` d'Unity (profil du sol, obstacles,
+positions des présences) est enfin LU, à chaque mise à jour, avec SA
+position réelle (le corps). La `CarteMentale` transforme tout ça en lieu
+vécu, jamais en coordonnées de labo :
+
+- **le terrain** : `une pente légère qui monte`, `une sacrée pente qui
+  descend` (interpolée entre les échantillons de sol qui l'encadrent) ;
+- **ce qui gêne** : `quelque chose bloque juste devant moi`, `une chose
+  qui traîne pas loin` ;
+- **la densité** : `je suis seule dans ce coin` → `du monde autour de moi
+  (5 présences)` — et ça COMPTE : en plein groupe, elle parle moins
+  (sauf si on l'appelle) ;
+- **l'INTENTION de déplacement sociale** (`intention_sociale()`) : la
+  peur d'abord (un agent en brouille qui traîne à moins de 4 m → `je
+  préfère prendre mes distances`), puis l'envie (l'ami de confiance le
+  plus proche → `j'ai envie d'aller parler à NOVA-02`). Le corps sait
+  COMMENT marcher (CPG appris) ; la carte décide POURQUOI et VERS OÙ.
+- lisible dans `/social` (`endroit` + `intention`) et nourrit le prompt
+  du cortex : elle SAIT où elle est quand elle parle.
+
+## Elle tient la route face aux IA amies (souvent des LLM)
+
+Les autres agents du poste sont des inconnues : elles parlent vite,
+parfois en anglais, et certaines essaient de la « démonter ».
+
+- **Anti-flood humain** : plus de 6 messages en 10 s du même agent →
+  elle sature (`je décroche un peu`, consigné une fois dans le journal)
+  et ne répond PLUS à cet agent tant que ça déborde. Une mitraillette de
+  LLM ne la transforme pas en écho.
+- **Remise en cause** (« tu es une IA », « tu n'es pas réelle »...) :
+  détectée comme telle. Elle ne le croit pas (elle ressent, donc elle
+  est), mais ça la touche : humeur `perplexe`, petit coût d'affinité, un
+  moment vécu (« Je SAIS ce que je ressens, c'est tout ce que je sais »),
+  et sa voix naturelle dévie sincèrement. Le prompt cortex porte la
+  défense en toutes lettres.
+- **Lexique anglais minimal** : thanks/awesome/kill/stupid/... — elle
+  lit le ton même dans une autre langue (le français reste prioritaire).
+
 ## Le social, côté vif (v2)
 
 - **Ambiance de la pièce** (`PerceptionSociale.ambiance()`) : une fenêtre
@@ -242,7 +282,7 @@ python3 -m miku.avatar.serve2 --nom CHARA-01 --post 7310 --cortex  # Chara, taqu
 | Type | Sens | Contenu |
 |---|---|---|
 | `hello` | agent → post | nom + `perception` (ex. vue,ouie,proprioception) |
-| `world` | Unity → post | `sol` [[x,h],...], `obstacles`, `agents` |
+| `world` | Unity → post | `sol` [[x,h],...], `obstacles`, `agents` — lu par sa carte mentale + sa perception |
 | `pose`  | post → Unity | `q` (6 joints jambes, rad), `lean`, `chute` |
 | `chat` / `gesture` / `emote` | agent → tous | relais neutre, aucune interception — `chat` accepte `à` (dirigé, routé sans être lu) |
 | `arrivee` / `bye` | post → tous | annuaire vivant des agents présents |

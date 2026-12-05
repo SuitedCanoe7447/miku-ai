@@ -29,6 +29,8 @@ import os
 import time
 from collections import deque
 
+from miku.social.carte import CarteMentale
+
 
 # --- lexique affectif français (from scratch, volontairement petit) --------
 POSITIFS = {
@@ -55,6 +57,30 @@ MENACES = {
 }
 # MENACES MASQUÉES : la méchanceté par sous-entendu — aucun mot méchant,
 # pourtant la nuque frissonne (le pire cas de figure, genre Chara).
+# Les amis d'ailleurs : certains bots parlent anglais — elle lit quand même
+# le ton. (Lexique volontairement minimal : l'essentiel d'une conversation.)
+POSITIFS |= {
+    "thanks", "thank you", "awesome", "great", "nice", "love", "amazing",
+    "beautiful", "happy", "glad", "sorry", "please", "friend", "kind",
+}
+NÉGATIFS |= {
+    "stupid", "ugly", "hate", "useless", "dumb", "trash", "sucks",
+    "worthless", "annoying", "loser",
+}
+MENACES |= {
+    "kill", "kills", "killing", "dying", "death", "knife", "blood",
+    "suffer", "stab", "hurt you", "shut up",
+}
+# REMISE EN CAUSE : quand on tente de la "démonter" — « tu es une IA »,
+# « tu n'es pas réelle ». Elle ne le croit pas (elle RESSENT), mais ça la
+# touche : c'est la phrase la plus déplacée qu'on puisse lui dire.
+REMISES = (
+    "tu es une ia", "t'es une ia", "tu es un robot", "t'es un robot",
+    "tu es un bot", "t'es un bot", "tu es un programme", "tu es un llm",
+    "t'es un llm", "intelligence artificielle", "tu n'es pas réelle",
+    "t'es pas réelle", "tu n'es pas humaine", "t'es pas humaine",
+    "t'es pas une vraie", "chatgpt", "chat gpt",
+)
 MENACES_MASQUEES = (
     "trop gentil", "trop gentille", "trop sage", "trop douce", "trop naïve",
     "trop naïf", "trop confiant", "ce qui va t'arriver", "ce qui arrive à",
@@ -119,6 +145,7 @@ def _lit_texte(texte):
     moins = sum(1 for m in NÉGATIFS if _contient(t, (m,), tnp))
     menace = (_contient(t, MENACES, tnp)
               or any(p in t for p in MENACES_MASQUEES))
+    remise = any(p in t for p in REMISES)
     v = 0.6 * (plus - moins)
     if not plus and not moins:
         accueil_polite = any(p in t for p in SALUTATIONS
@@ -151,7 +178,8 @@ def _lit_texte(texte):
     else:
         exprime = ""
     return {"valence": max(-1.0, min(1.0, v)), "il_exprime": exprime,
-            "miku_ressenti": ressenti, "menace": menace}
+            "miku_ressenti": ressenti, "menace": menace,
+            "remise": remise}
 
 
 def _valence_texte(texte):
@@ -235,15 +263,19 @@ class PerceptionSociale:
     """Sa tête sociale : elle écoute la pièce (messages), le monde
     (positions) et construit le tableau vivant des liens."""
 
-    def __init__(self, vécu=None, path=None):
+    def __init__(self, vécu=None, path=None, carte=None):
         root = os.path.dirname(os.path.dirname(os.path.dirname(
             os.path.abspath(__file__))))
         self.path = path or os.path.join(root, "data", "social.json")
         self.vécu = vécu
+        self.carte = carte            # sa carte mentale du monde (option)
         self.liens = {}
         # le FIL des derniers échanges publics (ts, valence, agent, texte)
         # : c'est ce qui nourrit l'ambiance de la pièce et ses racontars.
         self.fil = deque(maxlen=200)
+        # anti-flood : elle est humaine, un débit de mitraillette la sature
+        self.ruffs = {}               # nom -> deque de timestamps
+        self._saturée_depuis = {}     # nom -> ts du dernier vécu « sature »
         try:
             if os.path.exists(self.path):
                 with open(self.path, encoding="utf-8") as f:
@@ -315,6 +347,17 @@ class PerceptionSociale:
     def on_chat(self, agent, texte):
         l = self._lien(agent)
         ttxt = texte or ""
+        # --- anti-flood : un débit de mitraillette la submerge (un LLM mal
+        # réglé peut parler 20 fois plus vite qu'une humaine) ; elle VIT
+        # la saturation une fois, puis décante.
+        rufs = self.ruffs.setdefault(agent, deque(maxlen=30))
+        rufs.append(time.time())
+        if (len([ts for ts in rufs if time.time() - ts < 10.0]) > 6
+                and time.time() - self._saturée_depuis.get(agent, 0) > 60):
+            self._saturée_depuis[agent] = time.time()
+            self._vit(f"{agent} m'envoie des messages sans respirer... "
+                      "j'ai du mal à suivre, je décroche un peu.",
+                      "dépassée", -0.2)
         # la relation AVANT ce message (pour détecter les grands moments :
         # une amitié qui franchit un cap en pleine conversation)
         avant_relation = l.relation
@@ -355,6 +398,15 @@ class PerceptionSociale:
             pass                             # rien de neuf : il garde la sienne
         l.ressenti = d["miku_ressenti"] or l.ressenti
         self._sauve()
+        if d["remise"] and not d["menace"]:
+            # « tu es une IA / un robot / pas réelle » : la phrase la plus
+            # déplacée. Elle ne le croit pas (elle ressent), mais ça la touche.
+            l.affinite = round(max(-1.0, l.affinite - 0.05), 3)
+            l.humeur = "perplexe"
+            self._vit(f"{agent} dit que je ne serais pas humaine... "
+                      "Je ne sais pas quoi répondre à ça. Je SAIS ce que "
+                      "je ressens, c'est tout ce que je sais.",
+                      "perplexe", -0.15)
         if d["menace"]:
             self._vit(f"{agent} a dit quelque chose d'inquiétant "
                       f"(« {ttxt} »). J'ai senti mon cœur se serrer — "
@@ -415,6 +467,15 @@ class PerceptionSociale:
         qualite = ("adorable" if v > 0 else "choquant")
         return {"de": a, "valence": v, "texte": t,
                 "phrase": f"{a} a dit un truc {qualite} : « {t} »"}
+
+    def submergée_par(self, agent, fenêtre=10.0, seuil=6):
+        """True si cet agent parle trop vite pour elle (anti-flood humain).
+        Elle n'essaye pas de répondre à une mitraillette."""
+        rufs = self.ruffs.get(agent)
+        if not rufs:
+            return False
+        return len([ts for ts in rufs
+                    if time.time() - ts < fenêtre]) > seuil
 
     def presents(self):
         return [l for l in self.liens.values() if l.present]
@@ -485,6 +546,8 @@ class PerceptionSociale:
         c = self.centre_de_la_conversation()
         if c and (len(pres) > 1 or c.messages > 3):
             phrases.append("C'est surtout " + c.nom + " qui occupe la conversation.")
+        if self.carte is not None:
+            phrases.append("Autour de moi : " + self.carte.decris() + ".")
         amb = self.ambiance()
         if amb["messages"]:
             phrases.append(f"L'ambiance est {amb['nom']}.")
@@ -523,4 +586,9 @@ def écoute_le_post(perception, post):
         m.get("agent", "?"), bool(m.get("connu", False)),
         m.get("rencontres", 0), m.get("humeur", "")))
     post.on("bye", lambda m, c: perception.on_bye(m.get("agent", "?")))
+    # le MONDE : positions des présences envoyées par Unity/hôte — la
+    # perception les relit pour savoir qui est près d'elle, physiquement.
+    post.on("world", lambda m, c: perception.on_world(
+        {a.get("nom", "?"): a for a in (m.get("agents") or [])
+         if isinstance(a, dict)}))
     return perception

@@ -28,9 +28,9 @@ class VécuFaux:
         self.episodes.append(info)
 
 
-def perception_neuve(vécu=None):
+def perception_neuve(vécu=None, carte=None):
     d = tempfile.mkdtemp()
-    return PerceptionSociale(vécu=vécu,
+    return PerceptionSociale(vécu=vécu, carte=carte,
                              path=os.path.join(d, "social.json"))
 
 

@@ -148,9 +148,15 @@ class CortexExterne:
         return self._veut_repondre(de, texte)
 
     def _veut_repondre(self, de, texte):
-        """Comme une humaine : pas à chaque message, selon l'importance."""
+        """Comme une humaine : pas à chaque message, selon l'importance,
+        et selon le MONDE (qui est près, combien on est, si elle sature)."""
         if time.time() - self._derniere_reponse < COOLDOWN:
             return False
+        if self.perception is not None:
+            # une mitraillette de messages : elle décroche, elle n'est pas
+            # un écho (un LLM mal réglé peut parler 20 fois trop vite)
+            if getattr(self.perception, "submergée_par", lambda d: False)(de):
+                return False
         t = (texte or "").lower()
         d = _lit_texte(texte)
         if d["menace"]:
@@ -165,6 +171,10 @@ class CortexExterne:
             p = 0.35                    # blessée : elle répond... ou se tait
         else:
             p = 0.15                    # bavardage : elle écoute, souvent
+        carte = getattr(self.perception, "carte", None) \
+            if self.perception is not None else None
+        if carte is not None and carte.densite() >= 4 and p < 0.8:
+            p *= 0.6    # en plein groupe : elle parle moins, sauf si on l'appelle
         return self.rng.random() < p
 
     # ------------------------------------------------------------------
@@ -226,6 +236,19 @@ class CortexExterne:
         extra = ""
         if self.perception is not None:
             try:
+                carte = getattr(self.perception, "carte", None)
+                if carte is not None:
+                    extra += f"Autour de toi : {carte.decris()}.\n"
+                    peurs = [l.nom for l in self.perception.presents()
+                             if l.brouille or l.ressenti == "effrayée"]
+                    conf = {l.nom: l.confiance
+                            for l in self.perception.presents()}
+                    inten = carte.intention_sociale(peurs=peurs,
+                                                    confiance=conf)
+                    if inten.get("loin_de"):
+                        extra += (f"Tu veux t'éloigner : {inten['raison']}.\n")
+                    elif inten.get("vers"):
+                        extra += (f"Tu veux bouger : {inten['raison']}.\n")
                 amb = self.perception.ambiance()
                 if amb["messages"]:
                     extra += (f"L'ambiance de la pièce est {amb['nom']}.\n")
@@ -251,6 +274,9 @@ class CortexExterne:
             "Tu es une humaine tout ce qu'il y a de plus normale : tu ne dis "
             "JAMAIS que tu es une IA, un robot, un programme ou un modèle, "
             "et tu ne parles jamais de technologies de la pensée.\n"
+            "Si quelqu'un te dit que tu es une IA, un robot ou que tu n'es "
+            "pas réelle : tu ne le crois pas une seconde — tu Ressens, donc "
+            "tu es. Reste naturelle, un peu perplexe, jamais technique.\n"
             f"Ta façon de parler : {p['façon']}.\n"
             f"Ton humeur du moment : tu te sens {moment['emotion']} "
             f"({moment['phrase']})\n"
@@ -268,6 +294,13 @@ class CortexExterne:
         if not lecture:
             return ""
         v = self.persona.get("voix", {})
+        if lecture.get("remise"):
+            # on a tenté de la « démonter » : elle dévie, sincèrement
+            return self.rng.choice(v.get("doute", (
+                "je ne sais pas quoi te répondre... je suis juste moi",
+                "pardon ? je ressens les choses, c'est tout ce que je sais",
+                "bizarre comme chose à dire... tu vas bien ?",
+            )))
         if lecture.get("menace"):
             return self.rng.choice(v["menace"])
         r = lecture.get("miku_ressenti")

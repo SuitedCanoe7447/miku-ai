@@ -53,6 +53,7 @@ from miku.body.motor import MotorSkills
 from miku.mind.cortex import CortexExterne
 from miku.mind.experience import Vécu
 from miku.social.miku_link import MikuLinkPost
+from miku.social.carte import CarteMentale
 from miku.social.perception import PerceptionSociale, écoute_le_post
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -292,9 +293,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, "application/json",
                                   b'{"note":"post social inactif '
                                   b'(relance avec --post 7310)"}')
+            peurs = [l.nom for l in SOCIAL.presents()
+                     if l.brouille or l.ressenti == "effrayée"]
+            conf = {l.nom: l.confiance for l in SOCIAL.presents()}
             msg = {"situation": SOCIAL.situation(),
                    "recit": SOCIAL.récit(),
-                   "humeur": SOURCE.vécu.humeur()}
+                   "humeur": SOURCE.vécu.humeur(),
+                   "endroit": CARTE.decris(),
+                   "intention": CARTE.intention_sociale(peurs=peurs,
+                                                        confiance=conf)}
             if CORTEX is not None:
                 msg["cortex"] = CORTEX.info()
             return self._send(200, "application/json",
@@ -310,19 +317,27 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     Sur un RASPBERRY PI qui fait tourner le cerveau pendant qu'Unity
     tourne sur le PC : --host 0.0.0.0 OUVERT UNIQUEMENT sur ton Wi-Fi
     de confiance — la porte reste verrouillée par défaut."""
-    global MODEL, SOURCE, SOCIAL, CORTEX
+    global MODEL, SOURCE, SOCIAL, CORTEX, CARTE
     if model:
         MODEL = model
     host = host or "127.0.0.1"
     SOURCE = PoseSource(terrain)
     SOCIAL = None
     CORTEX = None
+    CARTE = CarteMentale()
     if post_port:
         # sa tête sociale écoute le post MIKU-LINK et partage le Vécu du
         # corps : UN compliment reçu la réjouit pour de vrai
-        SOCIAL = PerceptionSociale(vécu=SOURCE.vécu)
+        SOCIAL = PerceptionSociale(vécu=SOURCE.vécu, carte=CARTE)
         post = MikuLinkPost(host=host, port=post_port)
         écoute_le_post(SOCIAL, post)
+        # sa CARTE MENTALE : le monde 3D (sol, obstacles, présences) relu
+        # à chaque `world` d'Unity, avec SA position réelle (le corps) :
+        # c'est ce qui lui permet de comprendre où elle est, et d'en
+        # VOULOIR tirer des décisions (approcher un ami, fuir une menace)
+        def _lit_monde(msg, conn=None):
+            CARTE.update(msg, ma_position={"x": SOURCE.body.x, "y": 0.0})
+        post.on("world", _lit_monde)
         # et SA LANGUE, si demandé : --cortex (auto) ou --cortex modele
         if cortex:
             CORTEX = CortexExterne(post, nom=nom, perception=SOCIAL,
