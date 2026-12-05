@@ -88,7 +88,8 @@ python3 -m unittest tests.test_avatar_model
 
 Un menu, des défauts partout (Entrée suffit) : lancer Miku (viewer + post
 + cortex), faire entrer un ami bot, **démo de vie sociale** (Miku + 3 amis
-qui discutent sans Unity ni rien installer), régénérer l'avatar, tests.
+qui discutent sans Unity ni rien installer), **démo fast food** (missions
++ marche réelle, avec un monde factice), régénérer l'avatar, tests.
 
 ## Elle comprend le monde 3D (carte mentale)
 
@@ -108,9 +109,51 @@ vécu, jamais en coordonnées de labo :
   peur d'abord (un agent en brouille qui traîne à moins de 4 m → `je
   préfère prendre mes distances`), puis l'envie (l'ami de confiance le
   plus proche → `j'ai envie d'aller parler à NOVA-02`). Le corps sait
-  COMMENT marcher (CPG appris) ; la carte décide POURQUOI et VERS OÙ.
+  COMMENT marcher (CPG appris) ; la carte décide POURQUOI et VERS OÙ —
+  et maintenant le corps Y VA VRAIMENT (voir Pilote de marche).
 - lisible dans `/social` (`endroit` + `intention`) et nourrit le prompt
   du cortex : elle SAIT où elle est quand elle parle.
+
+## Le pilote de marche : elle va là où elle veut
+
+Avant, son envie restait une pensée. Maintenant, à chaque battement du
+monde (`world`), son intention devient une CIBLE (`PoseSource.aller_vers`)
+que son corps poursuit avec sa vraie marche apprise :
+
+- **cible devant elle** → elle marche, tout simplement ;
+- **cible derrière elle** → elle SE RETOURNE (`dir: -1` dans `/pose`,
+  Unity tourne le mesh) et repart. Son corps planaire ne marche que
+  « devant lui » : le demi-tour, c'est le MONDE qu'elle relit autrement
+  (`TerrainRelatif` traduit sol et pente dans son orientation — la
+  physique reste exacte, une montée tournée devient une descente) ;
+- **arrivée** = être À LA HAUTEUR de la cible sur sa ligne de marche
+  (son monde est une ligne ; le décalage latéral appartient à Unity) —
+  elle s'arrête et le vit : `me voilà arrivée près de NOVA-02` ;
+- **fuite physique** : une bousculade fraîche (< 2 min) met l'agent dans
+  ses `peurs` → son intention devient « s'écarter » et son corps
+  s'éloigne de 3 m. Un corps qui l'a poussée, elle s'en éloigne — pas
+  juste une pensée, des pas.
+
+## Les missions : « tu gères le fast-food ce soir »
+
+`miku/mission.py` — le monde hôte lui confie des tâches concrètes, et
+les étapes utilisent TOUT ce qu'elle sait faire :
+
+- **service fast food** : aller chercher la commande (objet portable) →
+  `prendre` (à portée de bras, le monde le voit) → la porter au client →
+  `donner`. Son journal raconte : `Je tiens la barquette dans mes bras,
+  elle est plus lourde que prévu.` puis `Mission accomplie... J'en tire
+  une petite fierté.` ;
+- **rangement** : ramasser ce qui traîne et le poser au bout de la salle ;
+- **exploration** : aller voir au bout du monde quand il n'y a rien à faire ;
+- **l'enchaînement** (`--mission`) : les missions se succèdent toutes
+  seules (un vrai shift, avec une pause entre deux) ;
+- **`/mission`** : GET = ce qu'elle fait (HUD Unity), POST = lui confier
+  une mission adaptée à CE monde (pas d'objet → pas de mission) ;
+- **`miku/demo_monde.py`** : un « Unity de poche » pour tester sans
+  Unity — il diffuse la salle (`world`), lit sa vraie position sur
+  `/pose`, et fait suivre l'objet qu'elle porte. Le launcher (option 4)
+  monte toute la démo : Miku + monde + amis.
 
 ## Elle tient la route face aux IA amies (souvent des LLM)
 
@@ -306,7 +349,7 @@ python3 -m miku.avatar.serve2 --nom CHARA-01 --post 7310 --cortex  # Chara, taqu
 | Type | Sens | Contenu |
 |---|---|---|
 | `hello` | agent → post | nom + `perception` (ex. vue,ouie,proprioception) |
-| `world` | Unity → post | `sol` [[x,h],...], `obstacles`, `agents` — lu par sa carte mentale + sa perception |
+| `world` | Unity → post | `sol` [[x,h],...], `obstacles`, `agents`, `objets` — lu par sa carte mentale + sa perception + ses missions |
 | `pose`  | post → Unity | `q` (6 joints jambes, rad), `lean`, `chute` |
 | `chat` / `gesture` / `emote` / `interaction` | agent → tous | relais neutre, aucune interception — `chat` et `interaction` acceptent `à` (dirigé, routé sans être lu) |
 | `arrivee` / `bye` | post → tous | annuaire vivant des agents présents |

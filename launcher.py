@@ -7,8 +7,9 @@
   1) Lancer MIKU-01      : viewer web + post social (+ cortex si dispo)
   2) Faire entrer un ami : un agent ami (bot) qui rejoint la pièce
   3) Démo de vie sociale : Miku + 3 amis qui discutent seuls (sans Unity)
-  4) Régénérer l'avatar  : FBX -> GLB from scratch
-  5) Lancer les tests
+  4) Démo fast food      : elle gère des missions dans un monde 3D factice
+  5) Régénérer l'avatar  : FBX -> GLB from scratch
+  6) Lancer les tests
 
 Le menu demande les options une par une : Entrée suffit pour le défaut.
 Ctrl+C pour arrêter proprement.
@@ -98,6 +99,43 @@ def demo_vie_sociale():
         serveur.terminate()
 
 
+def demo_fastfood():
+    """Le monde 3D, sans Unity : un « Unity de poche » (demo_monde) qui
+    diffuse la salle (sol, objets, amis), Miku enchaîne les missions :
+    aller chercher la barquette de frites, la porter au client... Son
+    corps marche POUR DE VRAI vers les objectifs (pilote de marche)."""
+    print("\nDÉMO FAST FOOD — missions + marche réelle, sans Unity.\n")
+    nom = demander("Son nom", "MIKU-01")
+    amis_noms = [x.strip() for x in demander(
+        "Amis présents", "NOVA-02,CHARA-02").split(",") if x.strip()]
+    serveur = subprocess.Popen([sys.executable, "-m", "miku.avatar.serve2",
+                                "--terrain", "flat", "--nom", nom,
+                                "--post", str(PORT_POST), "--mission"])
+    time.sleep(2.0)                      # le temps que le post ouvre
+    monde = None
+    amis = []
+    try:
+        from miku.demo_monde import MondeFaux
+        monde = MondeFaux(port=PORT_POST, miku_nom=nom, amis=amis_noms)
+        amis = _lier_amis(amis_noms, PORT_POST, bavard=25.0)
+    except OSError as e:
+        print(f"✗ Le monde n'arrive pas à se brancher : {e}")
+    print(f"\nSa mission : http://127.0.0.1:{PORT_WEB}/mission")
+    print(f"Sa tête     : http://127.0.0.1:{PORT_WEB}/social")
+    print(f"Son corps   : http://127.0.0.1:{PORT_WEB}/viewer   (Ctrl+C = fin)\n")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for a in amis:
+            a.stop()
+        if monde:
+            monde.stop()
+        serveur.terminate()
+
+
 def regenerer_avatar():
     cmd = (f"{sys.executable} -c \"from miku.avatar.fbx import FBXScene; "
            "from miku.avatar.gltf_builder import build_glb; "
@@ -121,8 +159,9 @@ MENU = """
  1) Lancer Miku        (viewer + social)
  2) Faire entrer un ami (bot sur le post)
  3) Démo de vie sociale (Miku + 3 amis)
- 4) Régénérer l'avatar (FBX -> GLB)
- 5) Lancer les tests
+ 4) Démo fast food     (missions + marche réelle)
+ 5) Régénérer l'avatar (FBX -> GLB)
+ 6) Lancer les tests
  0) Quitter
 ==========================================="""
 
@@ -138,14 +177,16 @@ def main():
         elif choix == "3":
             demo_vie_sociale()
         elif choix == "4":
-            regenerer_avatar()
+            demo_fastfood()
         elif choix == "5":
+            regenerer_avatar()
+        elif choix == "6":
             lancer_tests()
         elif choix in ("0", "", "q"):
             print("À plus !")
             return
         else:
-            print("Choix inconnu — tape 0 à 5.")
+            print("Choix inconnu — tape 0 à 6.")
 
 
 if __name__ == "__main__":
