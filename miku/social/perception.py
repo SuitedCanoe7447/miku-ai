@@ -100,6 +100,15 @@ MALADES = {
     "fatigu", "ennui", "m'ennuie", "triste", "mal", "peur",
     "inquiet", "inquiète", "inquiete", "déprim", "deprim", "seul", "seule",
 }
+# INTERACTIONS PHYSIQUES (protocole v1.3) : un corps qui touche un corps.
+# Positif = ça rapproche ; négatif = ça blesse ; neutre = ça se remarque.
+INTERACTIONS_POSITIVES = {
+    "main", "high_five", "câlin", "tape_épaule", "salut", "donner",
+    "aider", "serrer",
+}
+INTERACTIONS_NEGATIVES = {"pousser", "frapper", "tirer", "bousculer",
+                          "attraper", "bloquer"}
+INTERACTIONS_NEUTRES = {"montrer", "pointer", "regarder", "prendre"}
 SALUTATIONS = {"bonjour", "salut", "coucou", "hello", "hey", "re", "bonsoir"}
 ADIEUX = {"bye", "à plus", "a plus", "ciao", "au revoir", "salut bye"}
 
@@ -224,6 +233,8 @@ class Lien:
         self.dernier_echange = None  # (ts, texte)
         self.derniere_valence = 0.0  # le ton du dernier message
         self.brouille = False        # True = blessée pour de vrai (distance)
+        self.interactions = 0        # gestes physiques reçus de lui
+        self.derniere_interaction = None  # (ts, action)
         self.x = None                # position perçue (monde Unity)
         self.y = None
 
@@ -276,6 +287,7 @@ class PerceptionSociale:
         # anti-flood : elle est humaine, un débit de mitraillette la sature
         self.ruffs = {}               # nom -> deque de timestamps
         self._saturée_depuis = {}     # nom -> ts du dernier vécu « sature »
+        self._nom_moi = None          # son nom d'agent (interactions dirigées)
         try:
             if os.path.exists(self.path):
                 with open(self.path, encoding="utf-8") as f:
@@ -288,6 +300,7 @@ class PerceptionSociale:
                         l.humeur = d.get("humeur", "")
                         l.ressenti = d.get("ressenti", "")
                         l.brouille = d.get("brouille", False)
+                        l.interactions = d.get("interactions", 0)
                         self.liens[nom] = l
         except (OSError, json.JSONDecodeError):
             self.liens = {}
@@ -468,6 +481,27 @@ class PerceptionSociale:
         return {"de": a, "valence": v, "texte": t,
                 "phrase": f"{a} a dit un truc {qualite} : « {t} »"}
 
+    def on_interaction(self, agent, action, cible=None, vers_moi=None):
+        """Un CORPS a touché un corps (protocole v1.3). Si c'est vers
+        elle, elle le vit : une poignée de main rapproche, une bousculade
+        blesse. Les interactions entre autres, elle les remarque seulement."""
+        l = self._lien(agent)
+        act = (action or "").lower()
+        l.interactions += 1
+        l.derniere_interaction = (time.time(), act)
+        if vers_moi or (cible and self._nom_moi and cible == self._nom_moi):
+            if act in INTERACTIONS_NEGATIVES:
+                l.affinite = round(max(-1.0, l.affinite - 0.15), 3)
+                l.ressenti = "blessée"
+                self._vit(f"{agent} m'a {act}e. Ce n'était pas gentil.",
+                          "blessée", -0.4)
+            elif act in INTERACTIONS_POSITIVES:
+                l.affinite = round(min(1.0, l.affinite + 0.05), 3)
+                self._vit(f"{agent} m'a fait {act}... c'était doux, "
+                          "ça rapproche.", "contente", 0.25)
+        self._sauve()
+        return l
+
     def submergée_par(self, agent, fenêtre=10.0, seuil=6):
         """True si cet agent parle trop vite pour elle (anti-flood humain).
         Elle n'essaye pas de répondre à une mitraillette."""
@@ -567,7 +601,8 @@ class PerceptionSociale:
                                "affinite": l.affinite,
                                "humeur": l.humeur,
                                "ressenti": l.ressenti,
-                               "brouille": l.brouille}
+                               "brouille": l.brouille,
+                               "interactions": l.interactions}
                            for n, l in self.liens.items()}, f,
                           ensure_ascii=False, indent=1)
         except OSError:
@@ -586,6 +621,10 @@ def écoute_le_post(perception, post):
         m.get("agent", "?"), bool(m.get("connu", False)),
         m.get("rencontres", 0), m.get("humeur", "")))
     post.on("bye", lambda m, c: perception.on_bye(m.get("agent", "?")))
+    # les CORPS qui se touchent (v1.3) : elle vit ce qui lui est adressé
+    post.on("interaction", lambda m, c: perception.on_interaction(
+        m.get("de") or m.get("agent", "?"), m.get("action", ""),
+        cible=m.get("à"), vers_moi=m.get("vers_moi", False)))
     # le MONDE : positions des présences envoyées par Unity/hôte — la
     # perception les relit pour savoir qui est près d'elle, physiquement.
     post.on("world", lambda m, c: perception.on_world(

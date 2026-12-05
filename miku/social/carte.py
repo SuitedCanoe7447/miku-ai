@@ -40,6 +40,7 @@ class CarteMentale:
     def __init__(self):
         self.sol = []           # [[x, h], ...] profil du sol (trié par x)
         self.obstacles = []     # [{"x":.., "y":..}, ...]
+        self.objets = []        # [{"id","type","x","y","portable"}, ...]
         self.agents = {}        # nom -> {"x":.., "y":..}
         self.moi = {"x": 0.0, "y": 0.0}
 
@@ -54,6 +55,19 @@ class CarteMentale:
         obs = msg.get("obstacles")
         if isinstance(obs, list):
             self.obstacles = [p for p in (_pos(o) for o in obs) if p]
+        objs = msg.get("objets")
+        if isinstance(objs, list):
+            self.objets = []
+            for o in objs:
+                if not isinstance(o, dict):
+                    continue
+                p = _pos(o)
+                if p:
+                    self.objets.append({
+                        "id": o.get("id", "?"),
+                        "type": str(o.get("type", "objet")),
+                        "portable": bool(o.get("portable", False)),
+                        **p})
         ags = msg.get("agents")
         if isinstance(ags, list):
             for a in ags:
@@ -105,6 +119,20 @@ class CarteMentale:
         d = min(_d(o, self.moi) for o in self.obstacles)
         return d if d <= rayon else None
 
+    def objet_proche(self, rayon=2.0, portable=None):
+        """L'objet le plus proche d'elle (None si rien dans le rayon).
+        `portable=True` ne garde que ce qu'elle pourrait déplacer."""
+        cands = []
+        for o in self.objets:
+            if portable is not None and o["portable"] is not portable:
+                continue
+            d = _d(o, self.moi)
+            if d <= rayon:
+                cands.append((d, o))
+        if not cands:
+            return None
+        return min(cands, key=lambda c: c[0])[1]
+
     def densite(self, rayon=3.0):
         """Combien de présences autour d'elle (elle non comptée)."""
         return sum(1 for p in self.agents.values() if _d(p, self.moi) <= rayon)
@@ -126,6 +154,10 @@ class CarteMentale:
             morceaux.append("quelque chose bloque juste devant moi")
         elif d is not None:
             morceaux.append("une chose qui traîne pas loin")
+        o = self.objet_proche(rayon=2.5, portable=True)
+        if o is not None:
+            morceaux.append(f"une {o['type']} traîne juste là "
+                            "(je pourrais la déplacer)")
         n = self.densite()
         if n == 0:
             morceaux.append("je suis seule dans ce coin")

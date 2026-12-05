@@ -121,6 +121,12 @@ class PoseSource:
         self._pose_json = "{}"
         self._sol_cache = None
         self._sol_x = None
+        # --- PORT DE TÊTE (elle ne marche plus « comme si elle avait bu ») :
+        # le lean du pendule et les articulations sont exportés BRUTS à
+        # 30 Hz : chaque micro-secousse physique devient un à-coup visuel.
+        # On lisse (moyenne mobile courte) et on plafonne le lean VISIBLE —
+        # la physique, elle, reste intacte (c'est purement l'image).
+        self._lis = {}
         if self.pol is None:
             self.mode = ("aucune compétence — entraîner d'abord "
                          "(python -m miku.body.motor)")
@@ -198,22 +204,39 @@ class PoseSource:
             self._pose_quand = now
         return self._pose_json
 
+    # plafond du lean VISIBLE : au-delà, on a l'air ivre, pas en équilibre
+    LEAN_VIS_MAX = 0.18           # ~10 degrés, très au-dessus du port naturel
+    ALPHA_LISSE = 0.35            # ~3 images de mémoire à 30 Hz
+
+    def _lisse(self, clef, valeur, alpha=None):
+        """Moyenne mobile courte (filtre passe-bas) : garde le geste,
+        tue les à-coups."""
+        alpha = self.ALPHA_LISSE if alpha is None else alpha
+        prev = self._lis.get(clef)
+        v = valeur if prev is None else prev + alpha * (valeur - prev)
+        self._lis[clef] = v
+        return v
+
     def _posture(self):
         b = self.body
+        lean_vis = max(-self.LEAN_VIS_MAX,
+                       min(self.LEAN_VIS_MAX,
+                           self._lisse("lean", b.lean)))
+        q = [self._lisse(f"q{i}", float(b.q[i])) for i in range(6)]
         return {
             "mode": self.mode,
             "cm": [_num(b.x, 3), _num(b.y, 3)],
-            "lean": _num(b.lean, 4),
+            "lean": _num(lean_vis, 4),
             "humeur": self.vécu.humeur(),      # l'émotion du moment, gratuite
             "hips": {"lift": _num(b.y - 0.85, 4),
-                     "lean": _num(b.lean * RAD2DEG * 0.5, 2)},
+                     "lean": _num(lean_vis * RAD2DEG * 0.5, 2)},
             "legs": {
-                "L": {"hip": _num(b.q[3] * RAD2DEG, 1),
-                      "knee": _num(b.q[4] * RAD2DEG, 1),
-                      "ankle": _num(b.q[5] * RAD2DEG, 1)},
-                "R": {"hip": _num(b.q[0] * RAD2DEG, 1),
-                      "knee": _num(b.q[1] * RAD2DEG, 1),
-                      "ankle": _num(b.q[2] * RAD2DEG, 1)},
+                "L": {"hip": _num(q[3] * RAD2DEG, 1),
+                      "knee": _num(q[4] * RAD2DEG, 1),
+                      "ankle": _num(q[5] * RAD2DEG, 1)},
+                "R": {"hip": _num(q[0] * RAD2DEG, 1),
+                      "knee": _num(q[1] * RAD2DEG, 1),
+                      "ankle": _num(q[2] * RAD2DEG, 1)},
             },
             "ground": self._profil_sol(),
         }
@@ -329,7 +352,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
         # sa tête sociale écoute le post MIKU-LINK et partage le Vécu du
         # corps : UN compliment reçu la réjouit pour de vrai
         SOCIAL = PerceptionSociale(vécu=SOURCE.vécu, carte=CARTE)
-        post = MikuLinkPost(host=host, port=post_port)
+        SOCIAL._nom_moi = nom          # les interactions dirigées `vers elle`        post = MikuLinkPost(host=host, port=post_port)
         écoute_le_post(SOCIAL, post)
         # sa CARTE MENTALE : le monde 3D (sol, obstacles, présences) relu
         # à chaque `world` d'Unity, avec SA position réelle (le corps) :

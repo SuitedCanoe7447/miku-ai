@@ -8,15 +8,18 @@ d'autres IA pareilles (et humains). MIKU-LINK post est le canal unique :
     `gesture`, `emote`, `bye` ;
   - tout est en JSON, une ligne par message, 127.0.0.1 par défaut.
 
-Types v1.2 :
-  hello   {proto, agent, perception, langues}
-  chat    {de, texte, à}   (« à » optionnel : message dirigé, routé sans lu)
-  gesture {de, geste, intensité}
-  emote   {de, émotion}
-  world   {sol: [[x,h],...], obstacles: [...], agents: [{nom,x,y},...]}
-  pose    {q: [...], lean, chute}   (MIKU -> monde)
-  state   {mode, emotion, lieu}
-  bye     {}
+Types v1.3 :
+  hello        {proto, agent, perception, langues}
+  chat         {de, texte, à}   (« à » : dirigé, routé sans être lu)
+  gesture      {de, geste, intensité}
+  emote        {de, émotion}
+  interaction  {de, à, action}  (main, câlin, tape_épaule, pousser, donner...)
+               — geste physique dirigé vers un corps ; routé comme le chat
+  world        {sol: [[x,h],...], obstacles: [...], agents: [{nom,x,y},...],
+                objets: [{id, type, x, y, portable}, ...]}  (objets déplaçables)
+  pose         {q: [...], lean, chute}   (MIKU -> monde)
+  state        {mode, emotion, lieu}
+  bye          {}
 """
 import json
 import os
@@ -38,7 +41,7 @@ class MikuLinkPost:
         # Relais par défaut : chat/gesture/emote/FED sont relayés à tous les
         # autres agents. Ainsi deux IA amies se parlent SANS que le post
         # modifie quoi que ce soit — aucune n'intercepte, aucune ne filtre.
-        self.relais = {"chat", "gesture", "emote", "fed"}
+        self.relais = {"chat", "gesture", "emote", "fed", "interaction"}
         self.MAX_CLIENTS = 32          # une pièce, pas un stade (sécurité)
         self.MAX_LIGNE = 256 * 1024    # anti-flood : ligne JSON max valide
         # ANNUAIRE PERSISTANT (souvenirs sociaux) : nom -> {rencontres,
@@ -169,9 +172,13 @@ class MikuLinkPost:
                            humeur=souv.get("humeur", ""))
             # et l'annuaire des présents lui est envoyé (avec la dernière
             # humeur connue de chacun : il SAIT dans quelles humeurs il entre)
-            for info in self.clients.values():
-                if info is self.clients.get(conn):
-                    continue
+            # NOTE : SNAPSHOT sous verrou — itérer self.clients.values()
+            # pendant qu'un autre hello s'enregistre tuait le thread du
+            # client (RuntimeError: dict changed size), en plein milieu.
+            with self.lock:
+                snapshot = [(c, i) for c, i in self.clients.items()
+                            if c is not conn]
+            for autre_conn, info in snapshot:
                 autre = info.get("agent", "?")
                 s2 = self.annuaire.get(autre, {})
                 self.send(conn, "arrivee", agent=autre,
@@ -189,7 +196,7 @@ class MikuLinkPost:
                 self._souvenir(msg.get("agent", msg.get("de", "?")),
                                humeur=msg.get("emotion", ""))
             cible = msg.get("à") or msg.get("a")
-            if t == "chat" and cible:
+            if t in ("chat", "interaction") and cible:
                 # MESSAGE DIRIGÉ : « à » désigne qui doit l'entendre. Le post
                 # route, il ne lit pas et ne garde rien — toujours un
                 # téléphone blanc, juste une enveloppe fermée au lieu d'un

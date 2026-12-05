@@ -110,9 +110,13 @@ class CortexExterne:
         self.cerveau = None                  # nom du modèle, ou None = voix
 
     # ------------------------------------------------------------------
+    # gestes qui se RENDENT (symétriques) : on lui tend la main -> main
+    RECIPROQUES = {"main", "high_five", "salut", "câlin", "tape_épaule"}
+
     def start(self):
         self.cerveau = self._choisir_cerveau()
         self.post.on("chat", self._oreille)
+        self.post.on("interaction", self._oreille_interaction)
         print(f"cortex : cerveau = "
               f"{self.cerveau or 'voix naturelle (pas de LLM trouvé)'}")
 
@@ -178,6 +182,23 @@ class CortexExterne:
         return self.rng.random() < p
 
     # ------------------------------------------------------------------
+    def _oreille_interaction(self, msg, conn):
+        """Un corps a touché le sien (v1.3) : si le geste se rend, elle le
+        rend — avec un petit délai humain, pas un réflexe de machine."""
+        de = msg.get("de") or msg.get("agent", "?")
+        action = (msg.get("action") or "").lower()
+        if de == self.nom or action not in self.RECIPROQUES:
+            return
+        if msg.get("à") not in (None, self.nom):
+            return
+        threading.Thread(target=self._rendre, args=(de, action),
+                         daemon=True).start()
+
+    def _rendre(self, de, action):
+        time.sleep(self.rng.uniform(0.6, 1.6))
+        self.post.broadcast("interaction", de=self.nom, à=de,
+                            action=action, rendu=True)
+
     def _gens(self, de, texte):
         """Sa réflexion (thread latéral : JAMAIS bloquer le moteur)."""
         if not self._lock.acquire(blocking=False):

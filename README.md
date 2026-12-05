@@ -130,6 +130,30 @@ parfois en anglais, et certaines essaient de la « démonter ».
 - **Lexique anglais minimal** : thanks/awesome/kill/stupid/... — elle
   lit le ton même dans une autre langue (le français reste prioritaire).
 
+## Corps, objets, gestes (protocole v1.3)
+
+- **Objets déplaçables** : `world` accepte `objets: [{id, type, x, y,
+  portable}, ...]` — une caisse, un plateau de fast-food, ce que tu veux.
+  Sa carte mentale les voit (`objet_proche(portable=True)`), et elle se
+  les dit : `une caisse traîne juste là (je pourrais la déplacer)`.
+  Prêt pour les missions : la tâche décidera QUEL objet, la carte dit
+  déjà OÙ il est.
+- **Interactions physiques** : nouveau message `interaction {de, à,
+  action}` — une main tendue, un câlin, une bousculade, `donner`,
+  `pousser`... routé comme le chat (dirigé possible, relais neutre).
+  Ce qui lui est adressé, elle le VIT : une poignée de main rapproche
+  (+0.05 d'affinité, vécu `c'était doux, ça rapproche`), une bousculade
+  blesse (-0.15, ressenti `blessée`). Les centaines d'autres actions se
+  classent en positif/neutre/négatif dans `perception.py`
+  (`INTERACTIONS_*` — ajouter une action = ajouter un mot).
+- **Elle rend les gestes qui se rendent** : on lui tend la main → elle
+  rend la main (délai humain 0.6-1.6 s, pas un réflexe de machine).
+- **Marche sobre (le « port de tête »)** : la pose exportée était BRUTE
+  à 30 Hz — chaque micro-secousse du pendule devenait un à-coup visible
+  (l'impression qu'elle avait bu). La pose est maintenant LISSÉE (passe-
+  bas ~3 images) et le lean visible PLAFONNÉ à ±10°. La physique, elle,
+  reste intacte : c'est purement l'image qui devient digne.
+
 ## Le social, côté vif (v2)
 
 - **Ambiance de la pièce** (`PerceptionSociale.ambiance()`) : une fenêtre
@@ -284,7 +308,7 @@ python3 -m miku.avatar.serve2 --nom CHARA-01 --post 7310 --cortex  # Chara, taqu
 | `hello` | agent → post | nom + `perception` (ex. vue,ouie,proprioception) |
 | `world` | Unity → post | `sol` [[x,h],...], `obstacles`, `agents` — lu par sa carte mentale + sa perception |
 | `pose`  | post → Unity | `q` (6 joints jambes, rad), `lean`, `chute` |
-| `chat` / `gesture` / `emote` | agent → tous | relais neutre, aucune interception — `chat` accepte `à` (dirigé, routé sans être lu) |
+| `chat` / `gesture` / `emote` / `interaction` | agent → tous | relais neutre, aucune interception — `chat` et `interaction` acceptent `à` (dirigé, routé sans être lu) |
 | `arrivee` / `bye` | post → tous | annuaire vivant des agents présents |
 
 - **IA amies** : même protocole, même architecture, autre nom/persona —
