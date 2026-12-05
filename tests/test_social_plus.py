@@ -89,6 +89,25 @@ class TestConfianceEtBrouille(unittest.TestCase):
         emotions = [e["emotion"] for e in v.episodes]
         self.assertIn("soulagée", emotions)
 
+    def test_le_bavardage_neutre_ne_pardonne_pas(self):
+        p = perception_neuve()
+        p.on_chat("A", "je vais te tuer")
+        p.on_chat("A", "meurs")
+        l = p._lien("A")
+        l.affinite = -0.1            # le temps a passé, l'orage est retombé
+        p.on_chat("A", "il fait beau aujourd'hui")   # neutre : pas un pardon
+        self.assertTrue(l.brouille)
+        p.on_chat("A", "je suis vraiment désolé, tu es super géniale")
+        self.assertFalse(l.brouille)
+
+    def test_un_simple_hihi_n_est_pas_un_grand_moment(self):
+        v = VécuFaux()
+        p = perception_neuve(v)
+        p.on_arrivee("A")
+        p.on_chat("A", "hihi")
+        self.assertFalse(any("chaud au cœur" in e["recit"]
+                             for e in v.episodes))
+
     def test_amitie_devient_un_moment_vecu(self):
         v = VécuFaux()
         p = perception_neuve(v)

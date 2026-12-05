@@ -338,7 +338,9 @@ class PerceptionSociale:
             l.brouille = True
             self._vit(f"« {ttxt} »... {agent} m'a vraiment blessée. "
                       "Je ne me fie plus à lui.", "blessée", -0.7)
-        elif l.brouille and l.affinite >= -0.2:
+        elif (l.brouille and l.affinite >= -0.2 and v >= 0.2):
+            # pardonner demande un VRAI geste aimable : le bavardage neutre
+            # fait passer l'orage, il ne le fait pas oublier.
             l.brouille = False
             self._vit(f"{agent} a réparé ce qu'il avait cassé. "
                       "Je lui pardonne — on repart à zéro.",
@@ -358,7 +360,9 @@ class PerceptionSociale:
                       f"(« {ttxt} »). J'ai senti mon cœur se serrer — "
                       f"je ne m'approche plus.", "effrayée",
                       max(-0.85, v - 0.1))
-        elif v > 0.5:
+        elif v >= 0.9:
+            # le journal des vrais moments : au moins deux mots chaleureux,
+            # pas un simple « hihi » (un compliment marquant se voit).
             self._vit(f"{agent} m'a dit quelque chose de très gentil "
                       f"(« {ttxt} »). Ça m'a fait chaud au cœur.",
                       "contente", min(0.6, 0.3 + 0.3 * v))
