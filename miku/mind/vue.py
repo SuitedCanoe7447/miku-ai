@@ -44,11 +44,16 @@ def _zone(angle):
 class Vue:
     """Sa vue. Écoute le post (`vue`), reçoit les rapports du capteur."""
 
-    def __init__(self, nom="MIKU-01", post=None, corps=None, persona=None):
+    def __init__(self, nom="MIKU-01", post=None, corps=None, persona=None,
+                 leçons=None, geler=None, vécu=None):
         self.nom = nom
         self.post = post
         self.corps = corps
         self.persona = persona or _persona_pour(nom)
+        self.leçons = leçons               # ce que sa vie lui a appris
+        self.geler = geler                 # son corps obéit à l'expérience
+        self.vécu = vécu                   # ce qu'elle voit fait sa mémoire
+        self._dernière_douleur_vécue = 0.0
         self.visages = {}          # zone -> {"depuis": t, "vu": t}
         self.mouvement = 0.0
         self.description = ""      # la phrase du cerveau-vision (optionnel)
@@ -99,7 +104,28 @@ class Vue:
 
     # ------------------------------------------------------------------
     def _réagir(self, maintenant):
-        """Ce que voir lui fait : sursaut, bonjour."""
+        """Ce que voir lui fait : sursaut, bonjour — et ce que SA VIE lui
+        a appris (une leçon assez vécue commande son corps : l'os bleu ne
+        prend que ceux qui bougent — la deuxième fois, elle se fige)."""
+        if self.leçons is not None and self.geler is not None:
+            acte = self.leçons.acte(self.description)
+            if acte == "immobile":
+                self.récit_dernier = ("je connais ça... je ne dois PAS "
+                                      "bouger")
+                self.geler()
+        # ce qu'elle voit fait aussi SA MÉMOIRE : une douleur vue devient
+        # un épisode vécu -> le journal -> une leçon (la prochaine fois,
+        # elle saura)
+        if self.vécu is not None and self.description:
+            d = self.description.lower()
+            if ("douleur" in d or "traverse" in d or "balaie" in d) \
+                    and maintenant - self._dernière_douleur_vécue >= 5.0:
+                self._dernière_douleur_vécue = maintenant
+                self.vécu.on_episode({
+                    "recit": f"J'ai vu : {self.description}. Ça m'a "
+                             "fait mal.",
+                    "emotion": "blessure", "valence": -0.6,
+                    "lieu": "ce que je vois"})
         # 1. le mouvement brusque -> son corps sursaute
         if self.corps is not None and self.mouvement >= SURSAUT_MOUVEMENT \
                 and maintenant - self._dernier_sursaut >= DÉLAI_SURSAUT:

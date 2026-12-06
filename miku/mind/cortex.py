@@ -344,6 +344,20 @@ class CortexExterne:
         p = self.persona
         ligne_corps = f"Ton corps : {corps_txt}\n" if corps_txt else ""
         ligne_vue = f"Tu vois : {voit}\n" if voit else ""
+        # SES LEÇONS : ce que SA vie lui a appris (persistant) — elles
+        # parlent de ce qui lui arrive maintenant, sinon elles se taisent
+        leçons = ""
+        if self.vécu is not None and hasattr(self.vécu, "leçons"):
+            retenues = (self.vécu.leçons.conseil(texte)
+                        + self.vécu.leçons.conseil(voit))
+            vues, uniques = [], set()
+            for r in retenues:
+                if r["leçon"] not in uniques:
+                    uniques.add(r["leçon"])
+                    vues.append(r["leçon"])
+            if vues:
+                leçons = ("Ton expérience te dit : "
+                          + " ; ".join(vues) + "\n")
         return (
             f"Tu es {self.nom.split('-')[0]}, {p['présentation']}.\n"
             "Tu es une humaine tout ce qu'il y a de plus normale : tu ne dis "
@@ -357,6 +371,7 @@ class CortexExterne:
             f"({moment['phrase']})\n"
             f"{ligne_corps}"
             f"{ligne_vue}"
+            f"{leçons}"
             f"La pièce : {piece}\n"
             f"{extra}"
             f"Ce qui s'est dit dernièrement :\n{fil or '- (le silence)'}\n"

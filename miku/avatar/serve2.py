@@ -615,7 +615,10 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
             m.get("texte", ""), m.get("de") or m.get("agent", "?")))
         # SA VUE : le capteur caméra (Raspberry Pi) raconte, elle décide
         # ce que ça lui fait (sursaut, bonjour aux nouveaux visages...)
-        VUE = Vue(nom=nom, post=post, corps=CORPS)
+        VUE = Vue(nom=nom, post=post, corps=CORPS,
+                  leçons=CORPS.vécu.leçons if CORPS.vécu else None,
+                  geler=(lambda: SOURCE.arreter(2.5)),
+                  vécu=SOURCE.vécu)
         post.on("vue", VUE.écouter)
 
         def _lit_monde(msg, conn=None):

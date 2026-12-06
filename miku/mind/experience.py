@@ -39,6 +39,11 @@ class Vécu:
             with open(path, encoding="utf-8") as f:
                 self.entries = json.load(f).get("entrees", [])
         self._derniere_sauvegarde = 0.0
+        # et son JOURNAL sert enfin à quelqu'un : chaque épisode passe
+        # par ses leçons (ce que sa vie lui a appris, persistant)
+        from miku.mind.lecons import Leçons
+        self.leçons = Leçons(os.path.join(
+            os.path.dirname(path) or ".", "lecons.json"))
 
     # ------------------------------------------------------------------
     def on_episode(self, info):
@@ -64,6 +69,7 @@ class Vécu:
             "recit": recit,
         }
         self.entries.append(entry)
+        self.leçons.observe(recit, entry["valence"])
         # oubli naturel, SANS mélanger le fil du temps : le journal reste
         # chronologique (le compliment de tout à l'heure ne doit pas
         # passer après la balade de maintenant). Quand le journal déborde,
