@@ -186,6 +186,32 @@ petite fierté.`
   `/pose`, et fait suivre l'objet qu'elle porte. Le launcher (option 4)
   monte toute la démo : Miku + monde + amis.
 
+## L'entraide : travailler en équipe, même dans le pire
+
+`miku/coop.py` — elle n'est pas seule dans la pièce. Le scénario le plus
+pire (une maison, un tueur, un ami qui crie) fonctionne comme ça :
+
+1. **l'appel** : un VRAI cri de détresse (« au secours », « il est là »,
+   « cache-toi »...) entendu sur le post — un « tu peux m'aider à porter
+   ça ? » ne déclenche rien ;
+2. **le départ** : elle Y VA, en courant (`force=True`) — sa mission
+   attend, on ne sert pas des frites pendant qu'un ami se fait agripper ;
+3. **le secours** : à portée de bras, interaction `aider` + parole
+   dirigée (« je suis là ! respire, on sort d'ici ensemble. ») ;
+4. **la sortie** : elle choisit le point du sol le plus LOIN de la
+   menace (les peurs fraîches du moment servent à ça), dit « suis-moi ! »
+   et marche EN PREMIER — une deuxième victime n'est pas oubliée ;
+5. **après** : une épreuve partagée resserre les liens (`sauvetage` dans
+   sa mémoire de relation : +0.15 d'affinité, et son journal le raconte).
+
+Et quand c'est ELLE qui a peur et qu'elle fuit, elle **crie à l'aide**
+vers l'ami le plus digne de confiance (cooldown 30 s : un cri, pas une
+sirène). Demander de l'aide, c'est aussi un geste d'équipe.
+
+Le HUD lit l'état dans `/social` (`"entraide": {"secours": ..., "victime":
+...}`) ; un sauvetage qui dépasse 3 min est abandonné — et assumé dans
+son journal (« je n'ai pas réussi à temps »).
+
 ## Elle tient la route face aux IA amies (souvent des LLM)
 
 Les autres agents du poste sont des inconnues : elles parlent vite,

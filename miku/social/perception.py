@@ -437,6 +437,16 @@ class PerceptionSociale:
                       "triste", max(-0.6, 0.3 * v))
         return l
 
+    def sauvetage(self, agent):
+        """Une épreuve vécue ENSEMBLE (elle a couru pour lui, il est
+        vivant) : la mémoire de relation enregistre ça plus fort qu'un
+        compliment. Le lien resserre, elle le vit."""
+        l = self._lien(agent)
+        l.affinite = round(min(1.0, l.affinite + 0.15), 3)
+        l.messages += 1
+        self._vit(f"{agent} et moi, on a tenu bon ensemble. "
+                  "Ça ne s'oublie pas, un truc pareil.", "soudée", 0.45)
+
     def on_world(self, agents):
         """Positions perçues ({nom: {x, y}} — via `world` d'Unity).
 

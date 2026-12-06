@@ -57,6 +57,7 @@ from miku.social.miku_link import MikuLinkPost
 from miku.social.carte import CarteMentale
 from miku.social.perception import PerceptionSociale, écoute_le_post
 from miku.mission import GestionMissions, mission_depuis_dictionnaire
+from miku.coop import Entraide
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, "web")
@@ -396,6 +397,7 @@ SOCIAL = None                  # sa tête sociale (None sans --post)
 CORTEX = None                  # sa langue (None sans --cortex)
 CARTE = None                   # sa carte mentale du monde 3D
 MISSIONS = None                # ses missions (fast food, rangement...)
+ENTRAIDE = None                # son équipe : secourir, guider, appeler
 _MODEL_CACHE = None
 
 # une bousculade « fraîche » reste une raison de se méfier pendant 2 min
@@ -471,6 +473,7 @@ class Handler(BaseHTTPRequestHandler):
             peurs = peurs_du_moment()
             conf = {l.nom: l.confiance for l in SOCIAL.presents()}
             msg = {"situation": SOCIAL.situation(),
+                   "entraide": ENTRAIDE.état() if ENTRAIDE else None,
                    "recit": SOCIAL.récit(),
                    "humeur": SOURCE.vécu.humeur(),
                    "endroit": CARTE.decris(),
@@ -545,7 +548,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     Sur un RASPBERRY PI qui fait tourner le cerveau pendant qu'Unity
     tourne sur le PC : --host 0.0.0.0 OUVERT UNIQUEMENT sur ton Wi-Fi
     de confiance — la porte reste verrouillée par défaut."""
-    global MODEL, SOURCE, SOCIAL, CORTEX, CARTE, MISSIONS
+    global MODEL, SOURCE, SOCIAL, CORTEX, CARTE, MISSIONS, ENTRAIDE
     if model:
         MODEL = model
     host = host or "127.0.0.1"
@@ -570,9 +573,16 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
         MISSIONS = GestionMissions(nom=nom, vécu=SOURCE.vécu,
                                    diffuser=post.broadcast)
         MISSIONS.auto = missions
+        # l'ENTRAIDE : si quelqu'un crie, elle court. Une mission attend.
+        ENTRAIDE = Entraide(nom=nom, vécu=SOURCE.vécu,
+                            diffuser=post.broadcast, perception=SOCIAL)
+        post.on("chat", lambda m, c: ENTRAIDE.écouter(
+            m.get("de") or m.get("agent", "?"), m.get("texte", "")))
 
         def _lit_monde(msg, conn=None):
             CARTE.update(msg, ma_position={"x": SOURCE.monde_x, "y": 0.0})
+            if ENTRAIDE.tick(CARTE, SOURCE, peurs=peurs_du_moment()):
+                return          # un sauvetage pilote ses pas (pire que tout)
             if MISSIONS:
                 MISSIONS.tick(CARTE, SOURCE)
                 if MISSIONS.encours():
@@ -599,6 +609,8 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
                         SOURCE.aller_vers(moi_x + fuite * 3.0, 0.0,
                                           nom=f"loin de {it['loin_de']}",
                                           pourquoi=it["raison"])
+                        # demander de l'aide, c'est aussi de l'équipe
+                        ENTRAIDE.appeler_aide(CARTE, it["loin_de"])
         post.on("world", _lit_monde)
         # et SA LANGUE, si demandé : --cortex (auto) ou --cortex modele
         if cortex:
