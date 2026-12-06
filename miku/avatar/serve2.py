@@ -56,7 +56,7 @@ from miku.mind.experience import Vécu
 from miku.social.miku_link import MikuLinkPost
 from miku.social.carte import CarteMentale
 from miku.social.perception import PerceptionSociale, écoute_le_post
-from miku.mission import GestionMissions
+from miku.mission import GestionMissions, mission_depuis_dictionnaire
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, "web")
@@ -491,12 +491,40 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, "text/plain", b"404")
 
     def do_POST(self):
-        """POST /mission : le monde (ou toi) lui confie une tâche adaptée
-        à CE monde. Rien d'arbitraire : si pas d'objet, pas de mission."""
+        """POST /mission : lui confier une TÂCHE.
+
+        - corps vide : une tâche adaptée à CE monde est choisie dans sa
+          bibliothèque (métiers, quêtes) — rien d'arbitraire : pas
+          d'objet à porter, pas de livraison ;
+        - corps JSON : N'IMPORTE QUELLE tâche de ton choix, au format
+          verbes : {"nom":..., "étapes": [{"aller": "objet:caisse"},
+          {"interaction": "prendre", "cible": "objet:caisse"},
+          {"dire": "c'est fait !"}, {"attendre": 3}]}.
+          (Le même format que les fichiers data/missions/*.json.)"""
         if self.path.split("?")[0] == "/mission":
             if MISSIONS is None or CARTE is None:
                 return self._send(503, "application/json",
                                   b'{"erreur":"missions inactives"}')
+            try:
+                taille = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                taille = 0
+            corps = self.rfile.read(taille) if taille else b""
+            if corps.strip():
+                # une tâche SUR MESURE envoyée par le monde / un pote
+                try:
+                    m = mission_depuis_dictionnaire(json.loads(
+                        corps.decode("utf-8")))
+                except (ValueError, UnicodeDecodeError, json.JSONDecodeError) \
+                        as err:
+                    return self._send(400, "application/json",
+                                      json.dumps(
+                                          {"erreur": f"tâche refusée : {err}"},
+                                          ensure_ascii=False).encode())
+                MISSIONS.démarrer(m)
+                return self._send(200, "application/json",
+                                  json.dumps(MISSIONS.état(),
+                                             ensure_ascii=False).encode())
             m = MISSIONS.proposer(CARTE)
             if m is None:
                 return self._send(200, "application/json",

@@ -151,7 +151,7 @@ def carte_fastfood():
 
 class TestMissions(unittest.TestCase):
     def test_mission_fastfood_complete(self):
-        from miku.mission import GestionMissions, ARRIVEE_MISSION, PORTEE_MISSION
+        from miku.mission import GestionMissions, tache_fastfood
         v = VécuFaux()
         envoyes = []
         g = GestionMissions(nom="MIKU-01", vécu=v,
@@ -160,9 +160,11 @@ class TestMissions(unittest.TestCase):
         carte = carte_fastfood()
         src = SourceFaux(x=0.0)
 
-        g.tick(carte, src)                   # auto -> mission créée
+        # démarrage EXPLICITE : le mode auto choisit au hasard parmi tout
+        # ce qui est faisable — on veut tester LE fast food, précisément.
+        g.démarrer(tache_fastfood(carte))
         self.assertTrue(g.encours())
-        self.assertIn("mission", v.episodes[-1]["recit"].lower())
+        self.assertIn("tâche", v.episodes[-1]["recit"].lower())
 
         # étape 1 : aller vers les frites (le corps reçoit l'ordre)
         g.tick(carte, src)

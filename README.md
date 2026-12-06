@@ -88,8 +88,8 @@ python3 -m unittest tests.test_avatar_model
 
 Un menu, des défauts partout (Entrée suffit) : lancer Miku (viewer + post
 + cortex), faire entrer un ami bot, **démo de vie sociale** (Miku + 3 amis
-qui discutent sans Unity ni rien installer), **démo fast food** (missions
-+ marche réelle, avec un monde factice), régénérer l'avatar, tests.
+qui discutent sans Unity ni rien installer), **démo fast food** (moteur
+de tâches + marche réelle, avec un monde factice), régénérer l'avatar, tests.
 
 ## Elle comprend le monde 3D (carte mentale)
 
@@ -134,22 +134,53 @@ que son corps poursuit avec sa vraie marche apprise :
   s'éloigne de 3 m. Un corps qui l'a poussée, elle s'en éloigne — pas
   juste une pensée, des pas.
 
-## Les missions : « tu gères le fast-food ce soir »
+## Le moteur de tâches : « n'importe quel métier, n'importe quelle quête »
 
-`miku/mission.py` — le monde hôte lui confie des tâches concrètes, et
-les étapes utilisent TOUT ce qu'elle sait faire :
+`miku/mission.py` — on ne peut pas coder chaque métier à l'avance, donc
+une TÂCHE est une combinaison de gestes qu'elle sait déjà faire, ses
+**verbes** :
 
-- **service fast food** : aller chercher la commande (objet portable) →
-  `prendre` (à portée de bras, le monde le voit) → la porter au client →
-  `donner`. Son journal raconte : `Je tiens la barquette dans mes bras,
-  elle est plus lourde que prévu.` puis `Mission accomplie... J'en tire
-  une petite fierté.` ;
-- **rangement** : ramasser ce qui traîne et le poser au bout de la salle ;
-- **exploration** : aller voir au bout du monde quand il n'y a rien à faire ;
-- **l'enchaînement** (`--mission`) : les missions se succèdent toutes
-  seules (un vrai shift, avec une pause entre deux) ;
-- **`/mission`** : GET = ce qu'elle fait (HUD Unity), POST = lui confier
-  une mission adaptée à CE monde (pas d'objet → pas de mission) ;
+| verbe | ce qu'elle fait |
+|---|---|
+| `aller` | marcher jusqu'à `agent:X`, `objet:id` ou `point:x` |
+| `interaction` | tendre les bras : `prendre`, `poser`, `donner`, `aider`, `pousser`... (tout le protocole v1.3) |
+| `dire` | parler à voix haute (dirigé possible avec `à`) |
+| `attendre` | rester là, observer, patienter (veille, pause) |
+
+**Trois façons de lui confier une tâche :**
+
+1. **la bibliothèque intégrée** — des métiers de la vraie vie et des
+   quêtes classiques de jeu : *service fast food, livraison, rangement,
+   collecte (fetch quest), patrouille, veille (vigile), soins
+   (secouriste), rencontre, exploration*. Chacune vérifie ELLE-MÊME
+   qu'elle est possible dans CE monde : pas d'objet à porter → pas de
+   livraison, personne à plus de 4 m → pas de course de livreur ;
+2. **le JSON envoyé de l'extérieur** — `POST /mission` avec un corps :
+
+   ```json
+   {"nom": "quete du gateau",
+    "étapes": [{"aller": "objet:burger_1"},
+               {"interaction": "prendre", "cible": "objet:burger_1"},
+               {"dire": "je l'ai trouvé !", "à": "agent:NOVA-02"},
+               {"attendre": 2}]}
+   ```
+
+   (POST **sans** corps = elle choisit toute seule une tâche faisable,
+   jamais deux fois la même d'affilée ; une tâche bancale est refusée
+   avec un 400, sans casser quoi que ce soit) ;
+3. **les fichiers partagés** — dépose une tâche (même format) dans
+   `data/missions/*.json` : le monde, les potes ou un maître du jeu
+   peuvent l'utiliser sans toucher au code. Un fichier cassé n'affecte
+   pas les autres.
+
+Elle VIT chaque étape dans son journal (1re personne — elle ne sait pas
+qu'il y a un fichier mission.py) : `Je tiens la barquette dans mes bras,
+elle est plus lourde que prévu.` puis `Tâche accomplie... J'en tire une
+petite fierté.`
+
+- **l'enchaînement** (`--mission`) : les tâches applicables se
+  succèdent toutes seules (un vrai shift, avec une pause entre deux) ;
+- **`/mission`** : GET = ce qu'elle fait, étape par étape (HUD Unity) ;
 - **`miku/demo_monde.py`** : un « Unity de poche » pour tester sans
   Unity — il diffuse la salle (`world`), lit sa vraie position sur
   `/pose`, et fait suivre l'objet qu'elle porte. Le launcher (option 4)
