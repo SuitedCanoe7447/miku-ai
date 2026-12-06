@@ -54,6 +54,7 @@ from miku.body.physics import (PlanarBody, Terrain, StairsTerrain,
                                SlopeTerrain, BumpyTerrain)
 from miku.body.motor import MotorSkills
 from miku.mind.corps import CorpsRessenti, TeeVécu
+from miku.mind.vue import Vue
 from miku.mind.cortex import CortexExterne
 from miku.mind.experience import Vécu
 from miku.social.miku_link import MikuLinkPost
@@ -399,6 +400,7 @@ SOURCE = None
 SOCIAL = None                  # sa tête sociale (None sans --post)
 CORTEX = None                  # sa langue (None sans --cortex)
 CORPS = None                   # son corps ressenti (interoception)
+VUE = None                     # sa vue (None sans capteur caméra)
 CARTE = None                   # sa carte mentale du monde 3D
 MISSIONS = None                # ses missions (fast food, rangement...)
 ENTRAIDE = None                # son équipe : secourir, guider, appeler
@@ -491,6 +493,8 @@ class Handler(BaseHTTPRequestHandler):
                    "mission": MISSIONS.état() if MISSIONS else None}
             if CORTEX is not None:
                 msg["cortex"] = CORTEX.info()
+            if VUE is not None:
+                msg["vue"] = VUE.état()
             return self._send(200, "application/json",
                               json.dumps(msg, ensure_ascii=False).encode())
         if p == "/mission":               # sa tâche du moment (HUD Unity)
@@ -557,7 +561,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     Sur un RASPBERRY PI qui fait tourner le cerveau pendant qu'Unity
     tourne sur le PC : --host 0.0.0.0 OUVERT UNIQUEMENT sur ton Wi-Fi
     de confiance — la porte reste verrouillée par défaut."""
-    global MODEL, SOURCE, SOCIAL, CORTEX, CORPS, CARTE, MISSIONS, ENTRAIDE
+    global MODEL, SOURCE, SOCIAL, CORTEX, CORPS, VUE, CARTE, MISSIONS, ENTRAIDE
     if model:
         MODEL = model
     host = host or "127.0.0.1"
@@ -565,6 +569,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     SOCIAL = None
     CORTEX = None
     MISSIONS = None
+    VUE = None
     # son CORPS RESSENTI : une pelure (TeeVécu) autour du Vécu fait que
     # TOUT ce qu'elle vit (physique, missions, social, coop) se sent aussi
     # dans son corps — et GET /corps le rend lisible par le HUD Unity.
@@ -595,6 +600,10 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
         # ce qu'on lui dit résonne dans son corps (lexique de la roue)
         post.on("chat", lambda m, c: CORPS.entendre(
             m.get("texte", ""), m.get("de") or m.get("agent", "?")))
+        # SA VUE : le capteur caméra (Raspberry Pi) raconte, elle décide
+        # ce que ça lui fait (sursaut, bonjour aux nouveaux visages...)
+        VUE = Vue(nom=nom, post=post, corps=CORPS)
+        post.on("vue", VUE.écouter)
 
         def _lit_monde(msg, conn=None):
             CORPS.tick_horloge()             # ses sensations retombent en continu
@@ -633,7 +642,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
         # et SA LANGUE, si demandé : --cortex (auto) ou --cortex modele
         if cortex:
             CORTEX = CortexExterne(post, nom=nom, perception=SOCIAL,
-                                   vécu=SOURCE.vécu, corps=CORPS,
+                                   vécu=SOURCE.vécu, corps=CORPS, vue=VUE,
                                    model=(None if cortex == "auto"
                                           else cortex))
             CORTEX.start()
@@ -677,10 +686,22 @@ if __name__ == "__main__":
     ap.add_argument("--mission", action="store_true",
                     help="enchaîner les missions toute seule (fast food, "
                          "rangement...) dès qu'un monde est visible")
+    ap.add_argument("--camera", action="store_true",
+                    help="lancer aussi le capteur caméra (miku.capteurs."
+                         "camera, cf. son --help) sur ce même post")
     a = ap.parse_args()
     if a.cortex and not a.post:
         a.post = 7310                  # sa langue voyage par le post
     if a.mission and not a.post:
         a.post = 7310                  # les missions passent par le post
+    if a.camera and not a.post:
+        a.post = 7310                  # ses yeux regardent par le post
+    if a.camera:
+        # le capteur tourne à CÔTÉ (son propre process : cv2 reste hors
+        # du cerveau). Sur ton Pi : --camera + --cerveau-vision moondream
+        import subprocess
+        subprocess.Popen(["python3", "-m", "miku.capteurs.camera",
+                          "--post", str(a.post)],
+                         start_new_session=True)
     serve(a.port, a.model, a.terrain, a.post, a.cortex, a.host, a.nom,
           missions=a.mission)
