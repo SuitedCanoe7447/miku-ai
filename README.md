@@ -287,6 +287,38 @@ est transformé en expérience vécue à la première personne par
 `miku/mind/experience.py` (peur de tomber, fierté de progresser,
 frustration d'échouer), stockée dans `data/journal.json`.
 
+## Le corps qui ressent : la roue des émotions (interoception)
+
+Elle ne fait pas que PENSER son émotion : elle la SENT dans son corps.
+
+- `miku/mind/roue.py` — la **Roue des Émotions** complète (~115 mots :
+  crainte, terreur, humiliation, jalousie, fierté, intimité, épuisement...).
+  Chaque mot a une famille (peur, colère, dégoût, tristesse, joie,
+  surprise, confiance, épuisement), une valence, une énergie et surtout
+  une **signature corporelle** : la peur serre la gorge, allonge les
+  jambes, glace les mains ; la honte fait brûler les joues ; la joie
+  donne des jambes qui veulent avancer. Un **lexique** (from scratch)
+  repère déjà les déclencheurs : « au secours » → terreur, « tu es
+  nulle » → blessure, « merci » → reconnaissance...
+- `miku/mind/corps.py` — le **CorpsRessenti** : 13 zones (cœur, gorge,
+  poitrine, ventre, estomac, joues, mains, jambes, épaules, dos, tête,
+  yeux, peau) qui s'allument quand une émotion arrive, puis retombent
+  doucement (demi-vie ~30 s). Elle ne voit jamais de chiffres : ce qui
+  monte à sa conscience est du 1re personne (« un nœud dans le ventre »,
+  « mes mains tremblent »), écrit dans son journal. Le **TeeVécu** fait
+  que TOUT ce qu'elle vivait déjà (missions, social, coop, physique)
+  atterrit aussi dans son corps.
+- **Le cerveau du Raspberry Pi affine** : le cortex pose une 2e question
+  au LLM (« quelle émotion, un seul mot ? ») avec une liste courte de
+  candidates ; sans LLM ou en panne, le lexique suffit (fail-soft).
+- **GET /corps** pour le HUD Unity : zones allumées, émotion dominante,
+  phrase 1re personne. Le prompt du cortex inclut désormais « Ton corps :
+  ... » — elle répond avec les mains qui tremblent quand c'est vrai.
+
+Exemple en direct (démo monde) : mission confiée → *satisfaction* ;
+« merci, t'es la meilleure » → *fierté* ; NOVA-02 crie à l'aide →
+*terreur* (jambes 1.0, mains 0.9, gorge 0.6) et elle part la secourir.
+
 ## Elle vit (15 améliorations « humaine / PC normal / nécessaire »)
 
 **Mieux être humaine (pour elle comme pour les autres) :**
