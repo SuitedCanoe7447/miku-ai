@@ -161,6 +161,7 @@ class PoseSource:
         # corps décide COMMENT — ici on branche les deux)
         self.cible = None              # {"x","y","nom","pourquoi"} ou None
         self._cible_interdite = {}     # nom -> ts (pas deux fois la même envie)
+        self._immobile_jusqua = 0.0    # > now : la mission la fait SE TENIR là
         self._mode_jusqua = 0.0        # un mode vécu reste affiché un instant
         # --- caches (PERF)
         self._pose_json = "{}"
@@ -200,6 +201,18 @@ class PoseSource:
             self.cible["x"], self.cible["y"] = x, y
             return True
         self.cible = {"x": x, "y": y, "nom": nom, "pourquoi": pourquoi}
+        self._immobile_jusqua = 0.0    # elle veut marcher : elle n'est plus tenue
+        return True
+
+    def arreter(self, duree=1.2):
+        """Elle SE TIENT là (la mission attend, parle, agit) : la marche
+        « par défaut » ne la promène plus toute seule. Vu en démo : à
+        l'étape « attendre », elle repartait tout droit et la suite de la
+        mission devenait hors de portée — elle dérivait à l'infini.
+        Le délai s'auto-expire : la mission le ré-arme à chaque battement,
+        et quand elle n'a plus de mission sa vie sociale reprend."""
+        self.cible = None
+        self._immobile_jusqua = time.time() + duree
         return True
 
     def arrive(self, seuil=ARRIVEE):
@@ -231,7 +244,7 @@ class PoseSource:
         Appelé SEULEMENT quand la vie (fatigue, repos) la laisse marcher."""
         c = self.cible
         if c is None:
-            return True
+            return time.time() >= self._immobile_jusqua
         if self.arrive():
             # arrivée : elle est À LA HAUTEUR de la cible (sa ligne de
             # marche ; le monde peut la voir un peu de côté, ce n'est

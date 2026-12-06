@@ -73,9 +73,18 @@ class Vue:
                 angle = max(-1.0, min(1.0, float(v.get("angle", 0.0))))
                 zone = _zone(angle)
                 ancien = self.visages.get(zone)
-                vus[zone] = {"depuis": (ancien or {}).get("depuis",
-                                                          maintenant),
-                             "vu": maintenant}
+                depuis = (ancien or {}).get("depuis", maintenant)
+                if ancien is None:
+                    # vu il y a un instant AILLEURS ? c'est la MÊME personne
+                    # qui tourne la tête (vu en démo : un visage qui passait
+                    # de « en face » à « à droite » redevenait un inconnu ->
+                    # bonjour, bonjour, bonjour...)
+                    recents = [i for z, i in self.visages.items()
+                               if z not in vus
+                               and maintenant - i["vu"] < PERD_DE_VUE]
+                    if recents:
+                        depuis = min(i["depuis"] for i in recents)
+                vus[zone] = {"depuis": depuis, "vu": maintenant}
             self.visages = {z: i for z, i in self.visages.items()
                             if maintenant - i["vu"] < PERD_DE_VUE
                             or z in vus}

@@ -80,6 +80,19 @@ class TestVue(unittest.TestCase):
         self.assertEqual(saluts[0]["de"], "MIKU-01")
         self.assertTrue(saluts[0]["texte"])
 
+    def test_un_visage_qui_change_de_côté_nest_pas_un_inconnu(self):
+        # bug vu en démo : un visage qui passait de « en face » à « à
+        # droite » (il tourne la tête !) redevenait un NOUVEAU arrivant —
+        # bonjour, bonjour, bonjour...
+        self.vue.écouter({"de": "CAMERA", "visages": [{"angle": 0.0}]})
+        depuis = list(self.vue.visages.values())[0]["depuis"]
+        self.vue.écouter({"de": "CAMERA", "visages": [{"angle": 0.7}]})
+        info = self.vue.visages.get("à droite")
+        self.assertIsNotNone(info)
+        self.assertEqual(info["depuis"], depuis,
+                         "la même personne qui tourne la tête garde son "
+                         "ancienneté")
+
     def test_pas_de_deuxième_bonjour_tout_de_suite(self):
         import time as _t
         self.vue.écouter({"de": "CAMERA", "visages": [{"angle": 0.1}]})
