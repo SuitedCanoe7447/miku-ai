@@ -470,6 +470,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, "application/json",
                               json.dumps(msg, ensure_ascii=False).encode())
         if p == "/corps":                    # ses sensations du moment
+            CORPS.tick_horloge()             # elles retombent aussi hors monde
             return self._send(200, "application/json",
                               json.dumps(CORPS.état(),
                                          ensure_ascii=False).encode())
@@ -596,6 +597,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
             m.get("texte", ""), m.get("de") or m.get("agent", "?")))
 
         def _lit_monde(msg, conn=None):
+            CORPS.tick_horloge()             # ses sensations retombent en continu
             CARTE.update(msg, ma_position={"x": SOURCE.monde_x, "y": 0.0})
             if ENTRAIDE.tick(CARTE, SOURCE, peurs=peurs_du_moment()):
                 return          # un sauvetage pilote ses pas (pire que tout)

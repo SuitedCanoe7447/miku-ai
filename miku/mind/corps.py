@@ -114,6 +114,15 @@ class CorpsRessenti:
         return hit
 
     # ------------------------------------------------------------------
+    def tick_horloge(self):
+        """tick() piloté par l'horloge réelle : à appeler régulièrement
+        (chaque `world` d'Unity, et à chaque lecture de /corps) — les
+        sensations retombent MÊME si on oublie de la faire vivre."""
+        maintenant = time.time()
+        dt = maintenant - getattr(self, "_dernier_tick", maintenant)
+        self._dernier_tick = maintenant
+        self.tick(dt)
+
     def tick(self, dt):
         """Les sensations retombent (demi-vie ~30 s, plancher d'extinction)."""
         if dt <= 0:
@@ -232,6 +241,7 @@ class TeeVécu:
     def on_episode(self, info):
         entrée = self.réel.on_episode(info)
         try:
+            avant = len(self.réel.entries)
             émotion = roue.depuis_humeur(info.get("emotion")
                                          or entrée.get("emotion"))
             if émotion:
@@ -240,6 +250,11 @@ class TeeVécu:
                                 + abs(float(valence)) * 0.8)
                 self.corps.ressens(émotion, intensité,
                                    source=info.get("lieu", ""))
+            if len(self.réel.entries) > avant:
+                # le corps vient d'écrire son récit DANS LA MÊME SECONDE que
+                # l'épisode : le limiteur d'écriture du journal l'aurait
+                # gardé en mémoire pour rien — on force le flush disque.
+                self.réel._save(force=True)
         except Exception:
             pass                       # le corps ne doit JAMAIS casser le vécu
         return entrée
