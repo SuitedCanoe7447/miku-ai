@@ -403,6 +403,19 @@ python3 -m miku.avatar.serve2 --nom CHARA-01 --post 7310 --cortex  # Chara, taqu
 - Le mapping des textures n'est PAS possible depuis ce FBX
   (chemins génériques sans nom de fichier) — prévoir un glTF Sketchfab.
 
+## Outils (pour coder le projet)
+
+- **Skill de debug `syncause-debugger`** (`.claude/skills/syncause-debugger/`,
+  importe de [Syncause/debug-skill](https://github.com/Syncause/debug-skill)) :
+  un workflow de debug par PREUVES pour les agents qui codent avec nous —
+  reproduire le bug, lire les traces d'exécution (stack, variables au
+  moment du crash), corriger d'après ce qui s'est vraiment passé, puis
+  rapporter. Le serveur MCP associé est déclaré dans `.mcp.json`
+  (nécessite Node/npx). Le SDK `syncause_tracer` ne s'installe QUE
+  pendant une session de debug (Phase 1 du skill), jamais dans
+  `requirements.txt` — la règle « zéro module externe » de Miku reste
+  intacte.
+
 ## Licences
 
 - **Code** (Python, C#, HTML) : licence MIT — voir `LICENSE`.
