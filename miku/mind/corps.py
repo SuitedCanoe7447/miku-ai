@@ -85,11 +85,16 @@ class CorpsRessenti:
             return None
         intensité = max(0.0, min(1.0, float(intensité)))
         for zone, poids in e["corps"].items():
-            self.zones[zone] = min(1.0, self.zones.get(zone, 0.0)
-                                   + poids * intensité * 0.7)
+            # rendement DÉCROISSANT : répéter la même émotion ne sature pas
+            # les zones (vécu en boucle d'une mission ≠ panique réelle) —
+            # une émotion FORTEMENT ressentie reste elle, poussante.
+            courant = self.zones.get(zone, 0.0)
+            contribution = poids * intensité * 0.7
+            self.zones[zone] = min(1.0, courant
+                                   + contribution * (1.0 - courant))
         self.dernière = (roue.normalise(émotion), intensité, source,
                          time.time())
-        self.récents.append(roue.normalise(émotion))
+        self.récents.append((roue.normalise(émotion), intensité))
         maintenant = time.time()
         if (self.vécu is not None and intensité >= SEUIL_VÉCU
                 and maintenant - self._dernier_récit >= DÉLAI_VÉCU):
@@ -140,19 +145,29 @@ class CorpsRessenti:
 
     # ------------------------------------------------------------------
     PONDÉRATION_RÉCENCE = 0.75   # chaque ressenti plus vieux pèse moins
+    PONDÉRATION_INTENSITÉ = (0.35, 0.65)  # poids = 0.35 + 0.65 * intensité
+    # une émotion FORTE retombe moins vite dans la mémoire du corps :
+    # vitesse de décroissance = calme (retombe vite) → fort (s'incruste)
+    VITESSE_RETOMBE = (1.3, 0.3)
 
     def dominant(self):
         """L'émotion qui « explique » le mieux ses sensations actuelles :
         celle dont la signature a la même DIRECTION que les zones allumées
-        (cosinus), PONDÉRÉE par la récence de ce qu'elle a ressenti —
-        comme en vrai : ce qui vient de me traverser domine, ce qui
-        traîne des zones derrière lui ne vote plus très fort."""
+        (cosinus), PONDÉRÉE par la récence ET la force de ce qu'elle a
+        ressenti — un sursaut violent doit dominer un vécu de mission
+        tranquille qui traîne, même si ses zones sont larges."""
         if not self.zones:
             return None
-        # poids de chaque émotion ressentie récemment (la plus récente = 1)
+        # poids de chaque émotion ressentie récemment : récent ET fort,
+        # et un choc violent retombe moins vite qu'un léger agacement
         poids = {}
-        for i, nom in enumerate(reversed(self.récents)):
-            w = self.PONDÉRATION_RÉCENCE ** i
+        base, gain = self.PONDÉRATION_INTENSITÉ
+        vitesse_ok, vitesse_fort = self.VITESSE_RETOMBE
+        for i, (nom, intensité) in enumerate(reversed(self.récents)):
+            vitesse = vitesse_ok + (vitesse_fort - vitesse_ok) \
+                * min(1.0, intensité)
+            w = (self.PONDÉRATION_RÉCENCE ** (i * vitesse)) \
+                * (base + gain * intensité)
             if w > poids.get(nom, 0.0):
                 poids[nom] = w
         norme_zones = (sum(v * v for v in self.zones.values()) ** 0.5) \

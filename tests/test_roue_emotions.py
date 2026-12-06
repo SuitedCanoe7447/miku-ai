@@ -175,6 +175,35 @@ class TestCorpsRessenti(unittest.TestCase):
                                f"{z} devrait s'allumer")
         self.assertEqual(et["dominant"], "terreur")
 
+    def test_le_vécu_en_boucle_ne_sature_pas_les_zones(self):
+        # bug vu en démo : les étapes de mission répétées poussaient toutes
+        # les zones à 0.99 — le rendement doit être décroissant
+        for _ in range(6):
+            self.corps.ressens("satisfaction", 0.49)
+        self.assertLess(self.corps.zones.get("poitrine", 0.0), 0.75,
+                        "répéter une émotion calme ne doit pas saturer")
+
+    def test_un_sursaut_fort_domine_le_vécu_qui_traîne(self):
+        # bug vu en démo : pendant le bombardement, le sursaut était écrasé
+        # par le vécu tranquille de la mission (zones larges + récence)
+        for _ in range(5):
+            self.corps.ressens("satisfaction", 0.5)
+        self.corps.ressens("sursaut", 1.0)
+        self.assertEqual(self.corps.dominant(), "sursaut")
+
+    def test_le_choc_résonne_après_les_épisodes_calmes(self):
+        # bug vu en démo : pendant le bombardement, le sursaut était écrasé
+        # dès le premier épisode de mission tranquille. Une émotion FORTE
+        # retombe moins vite : un boum doit traverser l'épisode qui suit.
+        for _ in range(3):
+            self.corps.ressens("satisfaction", 0.49)
+        self.corps.ressens("sursaut", 1.0)          # boum
+        self.corps.ressens("fierté", 0.48)          # épisode de mission
+        self.assertEqual(self.corps.dominant(), "sursaut",
+                         "un boum doit traverser l'épisode calme qui suit")
+        self.corps.ressens("sursaut", 1.0)          # boum suivant
+        self.assertEqual(self.corps.dominant(), "sursaut")
+
     def test_le_corps_se_souvient_de_ce_qui_vient_de_lui_arriver(self):
         # un mélange de zones (fierté + terreur) ne doit pas noyer le nom
         # de ce qui VIENT de la traverser
