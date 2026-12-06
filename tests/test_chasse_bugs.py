@@ -34,6 +34,55 @@ class ConnMorte:
         raise OSError("déjà morte")
 
 
+class TestNegationLexique(unittest.TestCase):
+    """BUG CORRIGE (vu en demo) : un ami POLI qui repond « pas bete »
+    etait lu comme un insulteur (« bete » sans le « pas ») -> memoire de
+    relation a l'aigre toute seule, « relation tendue » apres 45 s de
+    coucou. La negation retourne le mot."""
+
+    def test_pas_bete_est_un_compliment(self):
+        from miku.social.perception import _lit_texte
+        d = _lit_texte("pas bête !")
+        self.assertGreater(d["valence"], 0.0, "'pas bête' = gentil")
+        self.assertNotEqual(d["miku_ressenti"], "blessée")
+
+    def test_pas_contente_reste_negatif(self):
+        from miku.social.perception import _lit_texte
+        d = _lit_texte("je suis pas contente")
+        self.assertLess(d["valence"], 0.0)
+
+    def test_insulte_seule_toujours_negatif(self):
+        from miku.social.perception import _lit_texte
+        d = _lit_texte("tu es nulle et stupide")
+        self.assertLessEqual(d["valence"], -0.6)
+        self.assertEqual(d["miku_ressenti"], "blessée")
+
+    def test_conversation_polie_ne_tourne_pas_a_la_brouille(self):
+        """La reproduction exacte du bug : 10 messages de bots polis."""
+        import tempfile
+        from miku.social.perception import PerceptionSociale
+
+        class V:
+            def __init__(self):
+                self.episodes = []
+
+            def on_episode(self, e):
+                self.episodes.append(e)
+
+        v = V()
+        p = PerceptionSociale(vécu=v, path=tempfile.mkdtemp(), carte=None)
+        for t in ["hey, content de te voir !", "coucou !", "raconte !",
+                  "pas bête", "je suis d'accord", "pas bête",
+                  "t'as sûrement raison", "pas bête", "ah ouais ?",
+                  "pas bête"]:
+            p.on_chat("NOVA-02", t)
+        l = p._lien("NOVA-02")
+        self.assertGreaterEqual(l.affinite, 0.0,
+                                "une conversation polie ne doit pas aigrir")
+        self.assertNotIn("tendue", l.relation)
+        self.assertFalse(l.brouille)
+
+
 class TestPostSansDeadlock(unittest.TestCase):
     """Bug 1 : broadcast -> send() en OSError -> _drop() reprend le verrou
     que broadcast tient déjà : LE POST ENTIER SE FIGEAIT."""
