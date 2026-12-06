@@ -319,6 +319,30 @@ Exemple en direct (démo monde) : mission confiée → *satisfaction* ;
 « merci, t'es la meilleure » → *fierté* ; NOVA-02 crie à l'aide →
 *terreur* (jambes 1.0, mains 0.9, gorge 0.6) et elle part la secourir.
 
+## La vue : ses yeux (caméra du Raspberry Pi)
+
+Le Pi qui fait tourner son cerveau (LLM 0.5B + NPU) a une caméra : elle
+peut maintenant VOIR les vrais humains autour d'elle.
+
+- **Le capteur** (`miku/capteurs/camera.py`, côté Pi) : OpenCV (Haar)
+  détecte les visages + le mouvement, et raconte au post MIKU-LINK en
+  messages `vue` (~2/s). Option `--cerveau-vision moondream` : un petit
+  modèle VISION (via Ollama sur ton NPU) décrit la scène avec ses mots.
+  Le cerveau de Miku, lui, n'a BESOIN d'aucune dépendance : la caméra
+  ne vit que dans le capteur (`pip install opencv-python-headless
+  --break-system-packages`).
+- **L'organe** (`miku/mind/vue.py`, 100 % from scratch) : ce qu'elle voit
+  la FAIT — un mouvement brusque = un **sursaut dans son corps**
+  (interoception), un nouveau visage qui reste = **elle dit bonjour**
+  (throttle 45 s), et `décris()` nourrit son cortex (« Tu vois : ... »
+  dans le prompt, comme « Ton corps : ... »).
+- Lancer : `python3 -m miku.avatar.serve2 --post 7310 --cortex
+  --camera` (le capteur démarre à côté, son propre process), ou
+  séparément : `python3 -m miku.capteurs.camera --post 7310
+  --cerveau-vision moondream`.
+- `/social` expose désormais `"vue"` : visages vus, où, mouvement, et la
+  description du cerveau-vision (HUD Unity).
+
 ## Elle vit (15 améliorations « humaine / PC normal / nécessaire »)
 
 **Mieux être humaine (pour elle comme pour les autres) :**

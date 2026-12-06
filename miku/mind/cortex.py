@@ -95,7 +95,7 @@ class CortexExterne:
     répondrait — avec le cerveau disponible (Ollama) ou sa vraie voix."""
 
     def __init__(self, post, nom="MIKU-01", perception=None, vécu=None,
-                 model="auto", seed=17, persona=None, corps=None):
+                 model="auto", seed=17, persona=None, corps=None, vue=None):
         self.post = post
         self.nom = nom
         # qui elle SE croit : le persona de son nom (miku, chara...),
@@ -104,6 +104,7 @@ class CortexExterne:
         self.perception = perception
         self.vécu = vécu
         self.corps = corps                 # son corps ressenti (optionnel)
+        self.vue = vue                     # sa vue (optionnelle)
         self.model = model
         self.rng = random.Random(seed)
         self.recentes = deque(maxlen=8)      # (qui, quoi) — le fil vivant
@@ -299,6 +300,7 @@ class CortexExterne:
         moment = (self.vécu.humeur() if self.vécu
                   else {"emotion": "calme", "phrase": "Ça va."})
         corps_txt = (self.corps.phrase() if self.corps is not None else "")
+        voit = (self.vue.décris() if self.vue is not None else "")
         piece = (self.perception.récit() if self.perception
                  else "quelques gens autour")
         # l'atmosphère et la confiance : elle sait dans quelle pièce elle est,
@@ -341,6 +343,7 @@ class CortexExterne:
                         if qui and quoi)
         p = self.persona
         ligne_corps = f"Ton corps : {corps_txt}\n" if corps_txt else ""
+        ligne_vue = f"Tu vois : {voit}\n" if voit else ""
         return (
             f"Tu es {self.nom.split('-')[0]}, {p['présentation']}.\n"
             "Tu es une humaine tout ce qu'il y a de plus normale : tu ne dis "
@@ -353,6 +356,7 @@ class CortexExterne:
             f"Ton humeur du moment : tu te sens {moment['emotion']} "
             f"({moment['phrase']})\n"
             f"{ligne_corps}"
+            f"{ligne_vue}"
             f"La pièce : {piece}\n"
             f"{extra}"
             f"Ce qui s'est dit dernièrement :\n{fil or '- (le silence)'}\n"
