@@ -39,6 +39,17 @@ class TestLeçons(unittest.TestCase):
         self.l.observe("l'os bleu m'a encore eue")
         self.assertEqual(self.l.acte("un os bleu traverse"), "immobile")
 
+    def test_la_mannequin_devient_une_leçon_immobile(self):
+        # une seule fois : le souvenir est là, le corps ne sait pas encore
+        self.l.observe("La MANNEQUIN me fixe, je bouge, elle m'a frappée.")
+        self.assertEqual(len(self.l.règles), 1)
+        self.assertIn("je ne bouge plus", self.l.règles[0]["leçon"])
+        self.assertIsNone(self.l.acte("une chose me fixe sans bouger"))
+        # vécue une 2e fois : son corps se FIGE d'elle-même
+        self.l.observe("la MANNEQUIN me fixe encore")
+        self.assertEqual(self.l.acte("la mannequin me fait face, immobile"),
+                         "immobile")
+
     def test_les_leçons_persistent_entre_deux_vies(self):
         self.l.observe("l'os bleu m'a eu")
         self.l.observe("l'os bleu m'a eu")

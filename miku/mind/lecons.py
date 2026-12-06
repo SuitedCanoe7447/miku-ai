@@ -48,6 +48,9 @@ class Leçons:
          "une tâche qui coince : je réessaie au lieu d'abandonner", None),
         (("je tremble", "j'ai eu peur"),
          "j'ai déjà eu peur et j'ai tenu bon — je peux le refaire", None),
+        (("mannequin", "fixe", "fait face"),
+         "quand la chose me fixe sans bouger, je ne bouge plus non plus",
+         "immobile"),
     )
 
     def __init__(self, path=PATH):
