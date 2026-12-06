@@ -43,6 +43,7 @@ class CarteMentale:
         self.objets = []        # [{"id","type","x","y","portable"}, ...]
         self.agents = {}        # nom -> {"x":.., "y":..}
         self.moi = {"x": 0.0, "y": 0.0}
+        self.moi_nom = None     # son nom d'agent (pour NE PAS se voir elle-même)
 
     # ------------------------------------------------------------------
     def update(self, msg, ma_position=None):
@@ -73,6 +74,9 @@ class CarteMentale:
             for a in ags:
                 p = _pos(a)
                 if p and isinstance(a, dict) and a.get("nom"):
+                    if self.moi_nom and a["nom"] == self.moi_nom:
+                        continue    # Unity envoie TOUS les corps, elle aussi :
+                                    # se compter soi-même = se voir de dehors
                     self.agents[a["nom"]] = p
                 elif p:
                     self.agents[f"?{len(self.agents)}"] = p

@@ -35,7 +35,13 @@ class MikuLinkPost:
         self.host, self.port = host, port
         self.clients = {}          # conn -> {"agent": nom, "perception": str}
         self.handlers = {}         # type -> [fn(msg, conn), ...] (oreilles)
-        self.lock = threading.Lock()
+        # RLock (verrou RÉENTRANT) : send() peut tomber en OSError au milieu
+        # d'un broadcast et appeler _drop(), qui reprend le verrou — avec un
+        # Lock simple, le post se FIGEAIT pour tout le monde (deadlock réel,
+        # reproduit en test : un socket qui meurt pendant un broadcast et
+        # plus personne ne parle).
+        self.lock = threading.RLock()
+        self._annuaire_lock = threading.Lock()
         self.log = []
         self._sock = None
         # Relais par défaut : chat/gesture/emote/FED sont relayés à tous les
@@ -60,19 +66,20 @@ class MikuLinkPost:
 
     def _souvenir(self, agent, humeur=None, rencontre=False):
         """Retourne le souvenir d'un agent (et l'enrichit)."""
-        s = self.annuaire.setdefault(
-            agent, {"rencontres": 0, "dernier_vu": None, "humeur": ""})
-        if rencontre:
-            s["rencontres"] += 1
-            s["dernier_vu"] = time.strftime("%Y-%m-%d %H:%M")
-        if humeur:
-            s["humeur"] = humeur
-        try:
-            with open(self.annuaire_path, "w", encoding="utf-8") as f:
-                json.dump(self.annuaire, f, ensure_ascii=False, indent=1)
-        except OSError:
-            pass
-        return s
+        with self._annuaire_lock:
+            s = self.annuaire.setdefault(
+                agent, {"rencontres": 0, "dernier_vu": None, "humeur": ""})
+            if rencontre:
+                s["rencontres"] += 1
+                s["dernier_vu"] = time.strftime("%Y-%m-%d %H:%M")
+            if humeur:
+                s["humeur"] = humeur
+            try:
+                with open(self.annuaire_path, "w", encoding="utf-8") as f:
+                    json.dump(self.annuaire, f, ensure_ascii=False, indent=1)
+            except OSError:
+                pass
+            return s
 
     # ------------------------------------------------------------------
     def on(self, type_msg, fn):
@@ -202,13 +209,16 @@ class MikuLinkPost:
                 # téléphone blanc, juste une enveloppe fermée au lieu d'un
                 # cri dans la pièce. Sans destinataire trouvé, on retombe
                 # sur le broadcast (personne n'est perdu).
-                dest = [c for c, info in self.clients.items()
-                        if info.get("agent", "?") == cible]
+                # SNAPSHOT sous verrou : itérer self.clients.items() à cru
+                # pendant qu'un autre client arrive/part = RuntimeError
+                # (dict changed size) — la même course que celle de hello.
+                with self.lock:
+                    dest = [c for c, info in self.clients.items()
+                            if info.get("agent", "?") == cible]
                 if dest:
-                    with self.lock:
-                        for c in dest:
-                            self.send(c, t, **{k: v for k, v in msg.items()
-                                               if k != "type"})
+                    for c in dest:
+                        self.send(c, t, **{k: v for k, v in msg.items()
+                                           if k != "type"})
                 else:
                     self.broadcast(t, sauf=conn,
                                    **{k: v for k, v in msg.items()
@@ -258,7 +268,9 @@ class MondeUnity:
         if "obstacles" in msg:
             self.obstacles = msg["obstacles"]
         if "agents" in msg:
-            self.agents = {a["nom"]: a for a in msg["agents"]}
+            # un agent mal formé (sans nom) ne doit pas tuer la mémoire
+            self.agents = {a["nom"]: a for a in msg["agents"]
+                           if isinstance(a, dict) and a.get("nom")}
 
     def description(self):
         n = len(self.agents)

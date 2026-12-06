@@ -438,12 +438,38 @@ class PerceptionSociale:
         return l
 
     def on_world(self, agents):
-        """Positions perçues ({nom: {x, y}} — via `world` d'Unity)."""
+        """Positions perçues ({nom: {x, y}} — via `world` d'Unity).
+
+        - elle-même (son nom d'agent) est ignorée : on ne se compte pas
+          soi-même dans les présences (bug réel : elle se voyait comme
+          « quelqu'un près de moi » en étant seule) ;
+        - un corps visible dans le monde EST présent (Unity fait foi) :
+          ça répare les arrivées manquées (ami connecté avant son réveil) ;
+        - PAS d'écriture disque ici : ça arrivait 2x/s pour ne rien
+          sauvegarder (les positions ne sont pas persistées)."""
         for nom, a in (agents or {}).items():
+            if self._nom_moi and nom == self._nom_moi:
+                continue                # elle ne s'écoute pas elle-même
             l = self._lien(nom)
             l.x, l.y = a.get("x"), a.get("y")
-        # les absents du monde ne sont plus perçus (mais gardés en souvenir)
-        self._sauve()
+            if not l.present:
+                l.present = True
+                if l.arrive_a is None:
+                    l.arrive_a = time.time()
+                if l.rencontres == 0:
+                    l.rencontres = 1
+
+    def peurs_du_moment(self, fenetre=120.0):
+        """Qui lui fait peur MAINTENANT : brouille, frayeur, ou une
+        interaction physique négative RÉCENTE (une bousculade d'il y a
+        dix secondes reste une raison de se méfier — pas celle d'hier).
+        UNE seule définition, utilisée par /social ET par son cortex."""
+        maintenant = time.time()
+        return [l.nom for l in self.presents()
+                if l.brouille or l.ressenti == "effrayée"
+                or (l.derniere_interaction
+                    and l.derniere_interaction[1] in INTERACTIONS_NEGATIVES
+                    and maintenant - l.derniere_interaction[0] <= fenetre)]
 
     # ------------------------------------------------------------------
     def ambiance(self):

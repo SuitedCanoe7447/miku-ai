@@ -107,9 +107,12 @@ class AmiAgent:
             qui = msg.get("agent", "?")
             if qui and qui != self.nom:
                 # on salue les nouveaux (et les retours) un peu plus tard :
-                # sauter sur quelqu'un à la seconde près, ce n'est pas humain
-                time.sleep(self.rng.uniform(2.0, 6.0))
-                self.parle(self.rng.choice(self.saluts), à=qui)
+                # sauter sur quelqu'un à la seconde près, ce n'est pas humain.
+                # THREAD LATÉRAL obligatoire : dormir ICI bloquait la lecture
+                # du socket (il ne lisait plus rien pendant sa réflexion, les
+                # messages s'entassaient — bug réel de latence en démo).
+                threading.Thread(target=self._salue_plus_tard,
+                                 args=(qui,), daemon=True).start()
         elif t == "chat":
             de = msg.get("de") or msg.get("agent", "?")
             texte = msg.get("texte", "")
@@ -117,8 +120,19 @@ class AmiAgent:
             if de != self.nom and (msg.get("à") == self.nom
                                    or self.nom.lower() in texte.lower()):
                 # on nous parle : on répond, avec une petite réflexion
-                time.sleep(self.rng.uniform(0.8, 3.0))
-                self.parle(self.rng.choice(self.reponses), à=de)
+                # (même raison : jamais de sleep dans le lecteur)
+                threading.Thread(target=self._repond_plus_tard,
+                                 args=(de,), daemon=True).start()
+
+    def _salue_plus_tard(self, qui):
+        time.sleep(self.rng.uniform(2.0, 6.0))
+        if not self._stop.is_set():
+            self.parle(self.rng.choice(self.saluts), à=qui)
+
+    def _repond_plus_tard(self, de):
+        time.sleep(self.rng.uniform(0.8, 3.0))
+        if not self._stop.is_set():
+            self.parle(self.rng.choice(self.reponses), à=de)
 
     def _monologue(self):
         """Un tour de conversation de temps en temps (il n'est pas un écho)."""

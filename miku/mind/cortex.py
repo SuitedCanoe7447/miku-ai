@@ -260,8 +260,9 @@ class CortexExterne:
                 carte = getattr(self.perception, "carte", None)
                 if carte is not None:
                     extra += f"Autour de toi : {carte.decris()}.\n"
-                    peurs = [l.nom for l in self.perception.presents()
-                             if l.brouille or l.ressenti == "effrayée"]
+                    # UNE seule définition des peurs (avec les bousculades
+                    # récentes — avant, le cortex avait une copie sans elles)
+                    peurs = self.perception.peurs_du_moment()
                     conf = {l.nom: l.confiance
                             for l in self.perception.presents()}
                     inten = carte.intention_sociale(peurs=peurs,

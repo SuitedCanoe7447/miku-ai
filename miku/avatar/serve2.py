@@ -55,8 +55,7 @@ from miku.mind.cortex import CortexExterne
 from miku.mind.experience import Vécu
 from miku.social.miku_link import MikuLinkPost
 from miku.social.carte import CarteMentale
-from miku.social.perception import (PerceptionSociale, écoute_le_post,
-                                    INTERACTIONS_NEGATIVES)
+from miku.social.perception import PerceptionSociale, écoute_le_post
 from miku.mission import GestionMissions
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -157,6 +156,7 @@ class PoseSource:
         # corps décide COMMENT — ici on branche les deux)
         self.cible = None              # {"x","y","nom","pourquoi"} ou None
         self._cible_interdite = {}     # nom -> ts (pas deux fois la même envie)
+        self._mode_jusqua = 0.0        # un mode vécu reste affiché un instant
         # --- caches (PERF)
         self._pose_json = "{}"
         self._sol_cache = None
@@ -242,13 +242,20 @@ class PoseSource:
         devant = self.terrain.sens * (c["x"] - self.monde_x)
         if devant > ARRIVEE:
             pourquoi = f" ({c['pourquoi']})" if c.get("pourquoi") else ""
-            self.mode = f"je vais vers {c['nom']}{pourquoi}"
+            self._dire(f"je vais vers {c['nom']}{pourquoi}", duree=1.0)
             return True             # devant elle : la politique fait le reste
         # la cible est DERRIÈRE elle : demi-tour, un temps d'arrêt, et repart
         self._demi_tour(c["nom"])
         self.mode = f"elle fait demi-tour vers {c['nom']}"
         self._regard_restant = 1.2
         return False
+
+    def _dire(self, texte, duree=4.0):
+        """Un mode VÉCU à durée de vie (« me voilà arrivée près de X »).
+        Sans ça, get() écrasait ces phrases à chaque tour de polling —
+        Unity ne voyait jamais pourquoi elle s'était arrêtée."""
+        self.mode = texte
+        self._mode_jusqua = time.time() + duree
 
     def _pauser(self, duree, intention, recit):
         """Elle s'arrête (repos ou regard) — et le VIT."""
@@ -257,7 +264,7 @@ class PoseSource:
                               "distance": 0.0, "chute": False,
                               "penche": 0.0, "intention": intention,
                               "record_avant": None, "record": None})
-        self.mode = f"{recit} (elle vivait, en fait)"
+        self._dire(f"{recit} (elle vivait, en fait)", duree=duree)
 
     def _tick_vie(self, dt_reel):
         """Cycles humains : fatigue, repos, moments de contemplation."""
@@ -309,11 +316,16 @@ class PoseSource:
                              "intention": "se relever",
                              "record_avant": None, "record": None})
                     self.body.reset(terrain=self.terrain)
-            if self._repos_restant > 0.0:
+            if time.time() < self._mode_jusqua:
+                pass                 # un mode vécu (arrivée, demi-tour...) parle
+            elif self._repos_restant > 0.0:
                 self.mode = "repos (elle avait entamé sa marche depuis déjà un moment)"
             elif self._regard_restant > 0.0:
                 self.mode = "elle regarde au loin..."
-            else:
+            elif self.cible is None:
+                # PAS de cible : la marche « par défaut » raconte le terrain.
+                # (Avec une cible, _tick_cible a déjà dit POURQUOI elle marche
+                # — on ne l'écrase plus.)
                 mode_nom = {"flat": "marche", "slope": "pente",
                             "stairs": "escalier", "bumpy": "relief"}.get(
                     self.terrain_name, self.terrain_name)
@@ -390,22 +402,14 @@ _MODEL_CACHE = None
 PEUR_FENETRE = 120.0
 
 
-def _interaction_fraîche_négative(l):
-    """Il m'a fait du mal RÉCEMMENT (pousser, bousculer...) ?"""
-    di = l.derniere_interaction
-    return bool(di and di[1] in INTERACTIONS_NEGATIVES
-                and time.time() - di[0] <= PEUR_FENETRE)
-
-
 def peurs_du_moment():
-    """Qui lui fait peur MAINTENANT : brouille ancienne, frayeur, ou une
-    interaction physique négative fraîche (elle s'écarte d'un corps qui
-    l'a bousculée il y a dix secondes — réflexe humain de base)."""
+    """Qui lui fait peur MAINTENANT (brouille, frayeur, bousculade fraîche).
+    La définition vit dans PerceptionSociale : /social, son cortex et la
+    fuite physique lisent la MÊME vérité (avant, le cortex avait sa copie
+    sans les bousculades récentes)."""
     if SOCIAL is None:
         return []
-    return [l.nom for l in SOCIAL.presents()
-            if l.brouille or l.ressenti == "effrayée"
-            or _interaction_fraîche_négative(l)]
+    return SOCIAL.peurs_du_moment(fenetre=PEUR_FENETRE)
 
 
 def _glb():
@@ -522,6 +526,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     CORTEX = None
     MISSIONS = None
     CARTE = CarteMentale()
+    CARTE.moi_nom = nom             # elle ne se comptera pas elle-même
     if post_port:
         # sa tête sociale écoute le post MIKU-LINK et partage le Vécu du
         # corps : UN compliment reçu la réjouit pour de vrai
