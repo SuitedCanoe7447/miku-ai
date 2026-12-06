@@ -1,0 +1,25 @@
+{
+ "lecons": [
+  {
+   "leçon": "quand un os BLEU traverse, il ne faut surtout pas bouger",
+   "acte": "immobile",
+   "mots": [
+    "os bleu",
+    "osbleu"
+   ],
+   "fois": 8,
+   "depuis": "13:49:21"
+  },
+  {
+   "leçon": "quand un crâne s'ouvre, je m'écarte vite du rayon",
+   "acte": null,
+   "mots": [
+    "rayon",
+    "blaster",
+    "crâne"
+   ],
+   "fois": 3,
+   "depuis": "13:50:59"
+  }
+ ]
+}

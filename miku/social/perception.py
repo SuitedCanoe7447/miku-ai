@@ -109,6 +109,12 @@ INTERACTIONS_POSITIVES = {
 INTERACTIONS_NEGATIVES = {"pousser", "frapper", "tirer", "bousculer",
                           "attraper", "bloquer"}
 INTERACTIONS_NEUTRES = {"montrer", "pointer", "regarder", "prendre"}
+# La NEGATION retourne un mot : « pas bête », « pas mal » = des
+# compliments déguisés (litotes) ; « pas contente » = de la froideur.
+# Sans ça, un ami POLI qui répond « pas bête » passe pour un insulteur
+# et la mémoire de relation tourne à l'aigre toute seule. (bug vu en
+# vrai en démo : 45 s de « coucou » -> « relation tendue ».)
+NEGATIONS = ("pas", "plus", "jamais", "ne", "nan", "aucun", "rien")
 SALUTATIONS = {"bonjour", "salut", "coucou", "hello", "hey", "re", "bonsoir"}
 ADIEUX = {"bye", "à plus", "a plus", "ciao", "au revoir", "salut bye"}
 
@@ -150,8 +156,33 @@ def _lit_texte(texte):
       - menace : True s'il y a du danger explicite OU masqué."""
     t = (texte).lower() if isinstance(texte, str) else ""
     tnp = _sans_politesse(t)
-    plus = sum(1 for m in POSITIFS if _contient(t, (m,), tnp))
-    moins = sum(1 for m in NÉGATIFS if _contient(t, (m,), tnp))
+    tokens = [w.strip(".,!?;:…") for w in tnp.split()]
+
+    def _classe(w):
+        """+1 positif, -1 négatif, 0 neutre (mot ENTIER, radical inclus :
+        « nul » attrape « nulle », comme avant)."""
+        for m in POSITIFS:
+            if " " not in m and w.startswith(m):
+                return 1
+        for m in NÉGATIFS:
+            if " " not in m and w.startswith(m):
+                return -1
+        return 0
+
+    plus = moins = 0
+    for i, w in enumerate(tokens):
+        c = _classe(w)
+        if c == 0:
+            continue
+        if i > 0 and tokens[i - 1] in NEGATIONS:
+            c = -c              # la négation retourne le mot
+        if c > 0:
+            plus += 1
+        else:
+            moins += 1
+    # les expressions multi-mots du lexique restent des sous-chaînes
+    plus += sum(1 for m in POSITIFS if " " in m and (m in t or m in tnp))
+    moins += sum(1 for m in NÉGATIFS if " " in m and (m in t or m in tnp))
     menace = (_contient(t, MENACES, tnp)
               or any(p in t for p in MENACES_MASQUEES))
     remise = any(p in t for p in REMISES)
@@ -436,6 +467,16 @@ class PerceptionSociale:
                       f"(« {ttxt} »). Ça m'a fait de la peine.",
                       "triste", max(-0.6, 0.3 * v))
         return l
+
+    def sauvetage(self, agent):
+        """Une épreuve vécue ENSEMBLE (elle a couru pour lui, il est
+        vivant) : la mémoire de relation enregistre ça plus fort qu'un
+        compliment. Le lien resserre, elle le vit."""
+        l = self._lien(agent)
+        l.affinite = round(min(1.0, l.affinite + 0.15), 3)
+        l.messages += 1
+        self._vit(f"{agent} et moi, on a tenu bon ensemble. "
+                  "Ça ne s'oublie pas, un truc pareil.", "soudée", 0.45)
 
     def on_world(self, agents):
         """Positions perçues ({nom: {x, y}} — via `world` d'Unity).

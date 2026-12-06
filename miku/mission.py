@@ -58,14 +58,23 @@ def _d(a, b):
 def résout(carte, ref):
     """« agent:NOVA-02 » / « objet:caisse_1 » / « point:12.5 » -> position
     dans la carte (None si inconnu OU sans position : on ne marche pas
-    vers le vide)."""
+    vers le vide). La casse du nom n'a pas d'importance (vu en combat :
+    « agent:sans » abandonnait la tâche parce que l'agent s'appelle
+    SANS — un auteur de tâche extérieur ne devinera pas la casse)."""
     genre, _, nom = (ref or "").partition(":")
     p = None
     if genre == "agent":
         p = carte.agents.get(nom)
+        if p is None:
+            bas = nom.lower()
+            for n, pos in carte.agents.items():
+                if n.lower() == bas:
+                    p = pos
+                    break
     elif genre == "objet":
+        bas = nom.lower()
         for o in carte.objets:
-            if o.get("id") == nom:
+            if o.get("id", "").lower() == bas:
                 p = o
                 break
     elif genre == "point":
@@ -466,11 +475,11 @@ class GestionMissions:
         if verbe == "aller":
             self._tick_aller(e, carte, source)
         elif verbe == "interaction":
-            self._tick_interaction(e, carte)
+            self._tick_interaction(e, carte, source)
         elif verbe == "dire":
-            self._tick_dire(e)
+            self._tick_dire(e, source)
         elif verbe == "attendre":
-            self._tick_attendre(e)
+            self._tick_attendre(e, source)
         else:                          # verbe inconnu : elle l'ignore, vivement
             self.étape += 1
 
@@ -487,13 +496,22 @@ class GestionMissions:
         source.aller_vers(p.get("x"), p.get("y"), nom=e["cible"],
                           pourquoi=e.get("pourquoi", ""), force=True)
 
-    def _tick_interaction(self, e, carte):
+    def _tick_interaction(self, e, carte, source=None):
         p = résout(carte, e.get("cible"))
         if p is None:
             self._abandon("je ne trouve plus ce que je tenais")
             return
         if _d(carte.moi, p) > PORTEE_MISSION:
-            return                     # pas encore à portée de bras
+            # pas encore à portée de bras : elle Y VA (vu en démo : elle
+            # restait plantée puis dérivait au loin, la tâche coincée)
+            if source is not None:
+                source.aller_vers(p.get("x"), p.get("y"),
+                                  nom=e.get("cible") or e["action"],
+                                  pourquoi=e.get("pourquoi", e["action"]),
+                                  force=True)
+            return
+        if source is not None:
+            source.arreter()           # le geste se fait immobile
         self._faire_interaction(e, carte)
         # le geste a DÉJÀ été vécu (_faire_interaction) : on avance sans
         # le raconter deux fois, mais on finit la tâche ici si c'était le
@@ -502,8 +520,10 @@ class GestionMissions:
         if self.étape >= len(self.mission.étapes):
             self._fin()
 
-    def _tick_dire(self, e):
+    def _tick_dire(self, e, source=None):
         """Parler à voix haute — une étape de tâche comme une autre."""
+        if source is not None:
+            source.arreter()           # on ne parle pas en marchant
         texte = e.get("texte") or "..."
         champs = {"de": self.nom, "texte": texte}
         if e.get("cible"):
@@ -516,8 +536,13 @@ class GestionMissions:
         if self.étape >= len(self.mission.étapes):
             self._fin()
 
-    def _tick_attendre(self, e):
-        """Attendre, c'est aussi faire (veille, patience, surveillance)."""
+    def _tick_attendre(self, e, source=None):
+        """Attendre, c'est aussi faire (veille, patience, surveillance) —
+        IMMOBILE (vu en démo : la marche par défaut la faisait dériver
+        pendant la pause, et la suite de la tâche se retrouvait hors de
+        portée)."""
+        if source is not None:
+            source.arreter()
         duree = e.get("durée", 3.0)
         if self._attend_depuis is None:
             self._attend_depuis = time.time()

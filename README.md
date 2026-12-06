@@ -186,6 +186,32 @@ petite fierté.`
   `/pose`, et fait suivre l'objet qu'elle porte. Le launcher (option 4)
   monte toute la démo : Miku + monde + amis.
 
+## L'entraide : travailler en équipe, même dans le pire
+
+`miku/coop.py` — elle n'est pas seule dans la pièce. Le scénario le plus
+pire (une maison, un tueur, un ami qui crie) fonctionne comme ça :
+
+1. **l'appel** : un VRAI cri de détresse (« au secours », « il est là »,
+   « cache-toi »...) entendu sur le post — un « tu peux m'aider à porter
+   ça ? » ne déclenche rien ;
+2. **le départ** : elle Y VA, en courant (`force=True`) — sa mission
+   attend, on ne sert pas des frites pendant qu'un ami se fait agripper ;
+3. **le secours** : à portée de bras, interaction `aider` + parole
+   dirigée (« je suis là ! respire, on sort d'ici ensemble. ») ;
+4. **la sortie** : elle choisit le point du sol le plus LOIN de la
+   menace (les peurs fraîches du moment servent à ça), dit « suis-moi ! »
+   et marche EN PREMIER — une deuxième victime n'est pas oubliée ;
+5. **après** : une épreuve partagée resserre les liens (`sauvetage` dans
+   sa mémoire de relation : +0.15 d'affinité, et son journal le raconte).
+
+Et quand c'est ELLE qui a peur et qu'elle fuit, elle **crie à l'aide**
+vers l'ami le plus digne de confiance (cooldown 30 s : un cri, pas une
+sirène). Demander de l'aide, c'est aussi un geste d'équipe.
+
+Le HUD lit l'état dans `/social` (`"entraide": {"secours": ..., "victime":
+...}`) ; un sauvetage qui dépasse 3 min est abandonné — et assumé dans
+son journal (« je n'ai pas réussi à temps »).
+
 ## Elle tient la route face aux IA amies (souvent des LLM)
 
 Les autres agents du poste sont des inconnues : elles parlent vite,
@@ -260,6 +286,62 @@ laboratoire (populations, fitness, générations). Chaque épisode physique
 est transformé en expérience vécue à la première personne par
 `miku/mind/experience.py` (peur de tomber, fierté de progresser,
 frustration d'échouer), stockée dans `data/journal.json`.
+
+## Le corps qui ressent : la roue des émotions (interoception)
+
+Elle ne fait pas que PENSER son émotion : elle la SENT dans son corps.
+
+- `miku/mind/roue.py` — la **Roue des Émotions** complète (~115 mots :
+  crainte, terreur, humiliation, jalousie, fierté, intimité, épuisement...).
+  Chaque mot a une famille (peur, colère, dégoût, tristesse, joie,
+  surprise, confiance, épuisement), une valence, une énergie et surtout
+  une **signature corporelle** : la peur serre la gorge, allonge les
+  jambes, glace les mains ; la honte fait brûler les joues ; la joie
+  donne des jambes qui veulent avancer. Un **lexique** (from scratch)
+  repère déjà les déclencheurs : « au secours » → terreur, « tu es
+  nulle » → blessure, « merci » → reconnaissance...
+- `miku/mind/corps.py` — le **CorpsRessenti** : 13 zones (cœur, gorge,
+  poitrine, ventre, estomac, joues, mains, jambes, épaules, dos, tête,
+  yeux, peau) qui s'allument quand une émotion arrive, puis retombent
+  doucement (demi-vie ~30 s). Elle ne voit jamais de chiffres : ce qui
+  monte à sa conscience est du 1re personne (« un nœud dans le ventre »,
+  « mes mains tremblent »), écrit dans son journal. Le **TeeVécu** fait
+  que TOUT ce qu'elle vivait déjà (missions, social, coop, physique)
+  atterrit aussi dans son corps.
+- **Le cerveau du Raspberry Pi affine** : le cortex pose une 2e question
+  au LLM (« quelle émotion, un seul mot ? ») avec une liste courte de
+  candidates ; sans LLM ou en panne, le lexique suffit (fail-soft).
+- **GET /corps** pour le HUD Unity : zones allumées, émotion dominante,
+  phrase 1re personne. Le prompt du cortex inclut désormais « Ton corps :
+  ... » — elle répond avec les mains qui tremblent quand c'est vrai.
+
+Exemple en direct (démo monde) : mission confiée → *satisfaction* ;
+« merci, t'es la meilleure » → *fierté* ; NOVA-02 crie à l'aide →
+*terreur* (jambes 1.0, mains 0.9, gorge 0.6) et elle part la secourir.
+
+## La vue : ses yeux (caméra du Raspberry Pi)
+
+Le Pi qui fait tourner son cerveau (LLM 0.5B + NPU) a une caméra : elle
+peut maintenant VOIR les vrais humains autour d'elle.
+
+- **Le capteur** (`miku/capteurs/camera.py`, côté Pi) : OpenCV (Haar)
+  détecte les visages + le mouvement, et raconte au post MIKU-LINK en
+  messages `vue` (~2/s). Option `--cerveau-vision moondream` : un petit
+  modèle VISION (via Ollama sur ton NPU) décrit la scène avec ses mots.
+  Le cerveau de Miku, lui, n'a BESOIN d'aucune dépendance : la caméra
+  ne vit que dans le capteur (`pip install opencv-python-headless
+  --break-system-packages`).
+- **L'organe** (`miku/mind/vue.py`, 100 % from scratch) : ce qu'elle voit
+  la FAIT — un mouvement brusque = un **sursaut dans son corps**
+  (interoception), un nouveau visage qui reste = **elle dit bonjour**
+  (throttle 45 s), et `décris()` nourrit son cortex (« Tu vois : ... »
+  dans le prompt, comme « Ton corps : ... »).
+- Lancer : `python3 -m miku.avatar.serve2 --post 7310 --cortex
+  --camera` (le capteur démarre à côté, son propre process), ou
+  séparément : `python3 -m miku.capteurs.camera --post 7310
+  --cerveau-vision moondream`.
+- `/social` expose désormais `"vue"` : visages vus, où, mouvement, et la
+  description du cerveau-vision (HUD Unity).
 
 ## Elle vit (15 améliorations « humaine / PC normal / nécessaire »)
 

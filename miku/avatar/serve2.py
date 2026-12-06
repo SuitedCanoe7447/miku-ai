@@ -11,6 +11,8 @@ Sert :
     AUCUNE pose pré-faite : le mouvement vient des paramètres appris.
   - /vecu  : son humeur du moment et ses derniers souvenirs (Miku se
     croit humaine — c'est son vécu, jamais celui d'un laboratoire).
+  - /corps : ce que son CORPS RESSENT (interoception) — zones allumées
+    (gorge, ventre, mains...), émotion dominante, phrase 1re personne.
   - /social : sa tête sociale (qui est là, ses liens, affinités, ce
     qu'elle se dit de la pièce) — s'active avec --post 7310.
 
@@ -51,12 +53,15 @@ import numpy as np
 from miku.body.physics import (PlanarBody, Terrain, StairsTerrain,
                                SlopeTerrain, BumpyTerrain)
 from miku.body.motor import MotorSkills
+from miku.mind.corps import CorpsRessenti, TeeVécu
+from miku.mind.vue import Vue
 from miku.mind.cortex import CortexExterne
 from miku.mind.experience import Vécu
 from miku.social.miku_link import MikuLinkPost
 from miku.social.carte import CarteMentale
 from miku.social.perception import PerceptionSociale, écoute_le_post
 from miku.mission import GestionMissions, mission_depuis_dictionnaire
+from miku.coop import Entraide
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 WEB = os.path.join(ROOT, "web")
@@ -156,6 +161,7 @@ class PoseSource:
         # corps décide COMMENT — ici on branche les deux)
         self.cible = None              # {"x","y","nom","pourquoi"} ou None
         self._cible_interdite = {}     # nom -> ts (pas deux fois la même envie)
+        self._immobile_jusqua = 0.0    # > now : la mission la fait SE TENIR là
         self._mode_jusqua = 0.0        # un mode vécu reste affiché un instant
         # --- caches (PERF)
         self._pose_json = "{}"
@@ -195,6 +201,18 @@ class PoseSource:
             self.cible["x"], self.cible["y"] = x, y
             return True
         self.cible = {"x": x, "y": y, "nom": nom, "pourquoi": pourquoi}
+        self._immobile_jusqua = 0.0    # elle veut marcher : elle n'est plus tenue
+        return True
+
+    def arreter(self, duree=1.2):
+        """Elle SE TIENT là (la mission attend, parle, agit) : la marche
+        « par défaut » ne la promène plus toute seule. Vu en démo : à
+        l'étape « attendre », elle repartait tout droit et la suite de la
+        mission devenait hors de portée — elle dérivait à l'infini.
+        Le délai s'auto-expire : la mission le ré-arme à chaque battement,
+        et quand elle n'a plus de mission sa vie sociale reprend."""
+        self.cible = None
+        self._immobile_jusqua = time.time() + duree
         return True
 
     def arrive(self, seuil=ARRIVEE):
@@ -226,7 +244,7 @@ class PoseSource:
         Appelé SEULEMENT quand la vie (fatigue, repos) la laisse marcher."""
         c = self.cible
         if c is None:
-            return True
+            return time.time() >= self._immobile_jusqua
         if self.arrive():
             # arrivée : elle est À LA HAUTEUR de la cible (sa ligne de
             # marche ; le monde peut la voir un peu de côté, ce n'est
@@ -394,8 +412,11 @@ class PoseSource:
 SOURCE = None
 SOCIAL = None                  # sa tête sociale (None sans --post)
 CORTEX = None                  # sa langue (None sans --cortex)
+CORPS = None                   # son corps ressenti (interoception)
+VUE = None                     # sa vue (None sans capteur caméra)
 CARTE = None                   # sa carte mentale du monde 3D
 MISSIONS = None                # ses missions (fast food, rangement...)
+ENTRAIDE = None                # son équipe : secourir, guider, appeler
 _MODEL_CACHE = None
 
 # une bousculade « fraîche » reste une raison de se méfier pendant 2 min
@@ -463,6 +484,11 @@ class Handler(BaseHTTPRequestHandler):
                    "souvenirs": [e["recit"] for e in SOURCE.vécu.derniers(3)]}
             return self._send(200, "application/json",
                               json.dumps(msg, ensure_ascii=False).encode())
+        if p == "/corps":                    # ses sensations du moment
+            CORPS.tick_horloge()             # elles retombent aussi hors monde
+            return self._send(200, "application/json",
+                              json.dumps(CORPS.état(),
+                                         ensure_ascii=False).encode())
         if p == "/social":                   # ce qu'elle vit AUSSI là-bas
             if SOCIAL is None:
                 return self._send(200, "application/json",
@@ -471,6 +497,7 @@ class Handler(BaseHTTPRequestHandler):
             peurs = peurs_du_moment()
             conf = {l.nom: l.confiance for l in SOCIAL.presents()}
             msg = {"situation": SOCIAL.situation(),
+                   "entraide": ENTRAIDE.état() if ENTRAIDE else None,
                    "recit": SOCIAL.récit(),
                    "humeur": SOURCE.vécu.humeur(),
                    "endroit": CARTE.decris(),
@@ -479,6 +506,8 @@ class Handler(BaseHTTPRequestHandler):
                    "mission": MISSIONS.état() if MISSIONS else None}
             if CORTEX is not None:
                 msg["cortex"] = CORTEX.info()
+            if VUE is not None:
+                msg["vue"] = VUE.état()
             return self._send(200, "application/json",
                               json.dumps(msg, ensure_ascii=False).encode())
         if p == "/mission":               # sa tâche du moment (HUD Unity)
@@ -545,7 +574,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     Sur un RASPBERRY PI qui fait tourner le cerveau pendant qu'Unity
     tourne sur le PC : --host 0.0.0.0 OUVERT UNIQUEMENT sur ton Wi-Fi
     de confiance — la porte reste verrouillée par défaut."""
-    global MODEL, SOURCE, SOCIAL, CORTEX, CARTE, MISSIONS
+    global MODEL, SOURCE, SOCIAL, CORTEX, CORPS, VUE, CARTE, MISSIONS, ENTRAIDE
     if model:
         MODEL = model
     host = host or "127.0.0.1"
@@ -553,6 +582,12 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     SOCIAL = None
     CORTEX = None
     MISSIONS = None
+    VUE = None
+    # son CORPS RESSENTI : une pelure (TeeVécu) autour du Vécu fait que
+    # TOUT ce qu'elle vit (physique, missions, social, coop) se sent aussi
+    # dans son corps — et GET /corps le rend lisible par le HUD Unity.
+    CORPS = CorpsRessenti(nom=nom, vécu=SOURCE.vécu)
+    SOURCE.vécu = TeeVécu(SOURCE.vécu, CORPS)
     CARTE = CarteMentale()
     CARTE.moi_nom = nom             # elle ne se comptera pas elle-même
     if post_port:
@@ -570,9 +605,27 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
         MISSIONS = GestionMissions(nom=nom, vécu=SOURCE.vécu,
                                    diffuser=post.broadcast)
         MISSIONS.auto = missions
+        # l'ENTRAIDE : si quelqu'un crie, elle court. Une mission attend.
+        ENTRAIDE = Entraide(nom=nom, vécu=SOURCE.vécu,
+                            diffuser=post.broadcast, perception=SOCIAL)
+        post.on("chat", lambda m, c: ENTRAIDE.écouter(
+            m.get("de") or m.get("agent", "?"), m.get("texte", "")))
+        # ce qu'on lui dit résonne dans son corps (lexique de la roue)
+        post.on("chat", lambda m, c: CORPS.entendre(
+            m.get("texte", ""), m.get("de") or m.get("agent", "?")))
+        # SA VUE : le capteur caméra (Raspberry Pi) raconte, elle décide
+        # ce que ça lui fait (sursaut, bonjour aux nouveaux visages...)
+        VUE = Vue(nom=nom, post=post, corps=CORPS,
+                  leçons=CORPS.vécu.leçons if CORPS.vécu else None,
+                  geler=(lambda: SOURCE.arreter(2.5)),
+                  vécu=SOURCE.vécu)
+        post.on("vue", VUE.écouter)
 
         def _lit_monde(msg, conn=None):
+            CORPS.tick_horloge()             # ses sensations retombent en continu
             CARTE.update(msg, ma_position={"x": SOURCE.monde_x, "y": 0.0})
+            if ENTRAIDE.tick(CARTE, SOURCE, peurs=peurs_du_moment()):
+                return          # un sauvetage pilote ses pas (pire que tout)
             if MISSIONS:
                 MISSIONS.tick(CARTE, SOURCE)
                 if MISSIONS.encours():
@@ -599,11 +652,13 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
                         SOURCE.aller_vers(moi_x + fuite * 3.0, 0.0,
                                           nom=f"loin de {it['loin_de']}",
                                           pourquoi=it["raison"])
+                        # demander de l'aide, c'est aussi de l'équipe
+                        ENTRAIDE.appeler_aide(CARTE, it["loin_de"])
         post.on("world", _lit_monde)
         # et SA LANGUE, si demandé : --cortex (auto) ou --cortex modele
         if cortex:
             CORTEX = CortexExterne(post, nom=nom, perception=SOCIAL,
-                                   vécu=SOURCE.vécu,
+                                   vécu=SOURCE.vécu, corps=CORPS, vue=VUE,
                                    model=(None if cortex == "auto"
                                           else cortex))
             CORTEX.start()
@@ -647,10 +702,22 @@ if __name__ == "__main__":
     ap.add_argument("--mission", action="store_true",
                     help="enchaîner les missions toute seule (fast food, "
                          "rangement...) dès qu'un monde est visible")
+    ap.add_argument("--camera", action="store_true",
+                    help="lancer aussi le capteur caméra (miku.capteurs."
+                         "camera, cf. son --help) sur ce même post")
     a = ap.parse_args()
     if a.cortex and not a.post:
         a.post = 7310                  # sa langue voyage par le post
     if a.mission and not a.post:
         a.post = 7310                  # les missions passent par le post
+    if a.camera and not a.post:
+        a.post = 7310                  # ses yeux regardent par le post
+    if a.camera:
+        # le capteur tourne à CÔTÉ (son propre process : cv2 reste hors
+        # du cerveau). Sur ton Pi : --camera + --cerveau-vision moondream
+        import subprocess
+        subprocess.Popen(["python3", "-m", "miku.capteurs.camera",
+                          "--post", str(a.post)],
+                         start_new_session=True)
     serve(a.port, a.model, a.terrain, a.post, a.cortex, a.host, a.nom,
           missions=a.mission)

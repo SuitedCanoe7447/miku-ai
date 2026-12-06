@@ -125,10 +125,16 @@ class SourceFaux:
         self.x = x
         self.cible = None
         self.allers = []
+        self.arrets = []
 
     @property
     def monde_x(self):
         return self.x
+
+    def arreter(self, duree=1.2):
+        self.arrets.append(time.time())
+        self.cible = None
+        return True
 
     def aller_vers(self, x, y=None, nom="", pourquoi="", force=False):
         self.allers.append((x, nom, pourquoi, force))
@@ -218,6 +224,69 @@ class TestMissions(unittest.TestCase):
         g = GestionMissions()
         c = CarteMentale()                   # aucun objet, aucun sol
         self.assertIsNone(g.proposer(c))
+
+    def test_resout_la_casse_na_pas_dimportance(self):
+        # bug vu en combat contre SANS : « agent:sans » abandonnait la
+        # tâche parce que l'agent s'appelle SANS — un auteur de tâche
+        # extérieur ne devinera jamais la casse exacte des noms
+        from miku.mission import résout
+        carte = carte_fastfood()
+        self.assertEqual(résout(carte, "agent:nova-02"),
+                         carte.agents["NOVA-02"])
+        self.assertEqual(résout(carte, "agent:NOVA-02"),
+                         carte.agents["NOVA-02"])
+        carte.objets.append({"id": "Nid_MG42", "type": "os",
+                             "portable": False, "x": 5.0, "y": 0.0})
+        self.assertEqual(résout(carte, "objet:nid_mg42")["x"], 5.0)
+        self.assertIsNone(résout(carte, "agent:personne"))
+
+    def test_interaction_hors_de_portee_la_fait_avancer(self):
+        # bug vu en démo (Omaha Beach) : l'étape « tirer » hors de portée
+        # laissait la mission coincée et son corps dérivait à l'infini
+        from miku.mission import GestionMissions, mission_depuis_dictionnaire
+        v = VécuFaux()
+        g = GestionMissions(nom="MIKU-01", vécu=v)
+        g.démarrer(mission_depuis_dictionnaire({
+            "nom": "tir au 75", "étapes": [
+                {"interaction": "tirer", "cible": "objet:nid_mg",
+                 "pourquoi": "tir au 75"}]}))
+        carte = carte_fastfood()
+        carte.objets.append({"id": "nid_mg",
+                             "type": "nid de mitrailleuse MG42",
+                             "portable": False, "x": 11.0, "y": 0.0})
+        src = SourceFaux(x=0.0)
+        carte.moi = {"x": 0.0, "y": 0.0}
+        g.tick(carte, src)
+        self.assertTrue(src.allers,
+                        "hors de portée, elle doit MARCHER vers la cible")
+        self.assertEqual(src.allers[-1][0], 11.0)
+        self.assertTrue(src.allers[-1][3], "la mission force le déplacement")
+        self.assertTrue(g.encours())
+
+    def test_attendre_et_dire_la_tiennent_sur_place(self):
+        # bug vu en démo : pendant « attendre », la marche par défaut la
+        # faisait dériver — la suite de la tâche devenait hors de portée
+        from miku.mission import GestionMissions, mission_depuis_dictionnaire
+        v = VécuFaux()
+        g = GestionMissions(nom="MIKU-01", vécu=v)
+        g.démarrer(mission_depuis_dictionnaire({
+            "nom": "souffler", "étapes": [
+                {"attendre": 5, "pourquoi": "calculer la hausse"},
+                {"dire": "c'est fait"}]}))
+        carte = carte_fastfood()
+        src = SourceFaux(x=2.0)
+        carte.moi = {"x": 2.0, "y": 0.0}
+        g.tick(carte, src)
+        self.assertTrue(src.arrets, "attendre : elle doit SE TENIR là")
+        g.tick(carte, src)                   # toujours en train d'attendre
+        self.assertGreaterEqual(len(src.arrets), 2)
+        src.x = 9.0
+        carte.moi = {"x": 9.0, "y": 0.0}
+        g._attend_depuis = time.time() - 99  # l'attente est finie
+        g.tick(carte, src)                   # elle passe à « dire »
+        g.tick(carte, src)                   # ... et elle le dit (battement suivant)
+        self.assertTrue(src.arrets, "dire : elle reste immobile aussi")
+        self.assertFalse(g.encours())
 
 
 class TestFuitePhysique(unittest.TestCase):

@@ -28,6 +28,7 @@ import time
 import urllib.request
 from collections import deque
 
+from miku.mind import roue
 from miku.mind.persona import pour as _persona_pour
 from miku.social.perception import _lit_texte
 
@@ -94,7 +95,7 @@ class CortexExterne:
     répondrait — avec le cerveau disponible (Ollama) ou sa vraie voix."""
 
     def __init__(self, post, nom="MIKU-01", perception=None, vécu=None,
-                 model="auto", seed=17, persona=None):
+                 model="auto", seed=17, persona=None, corps=None, vue=None):
         self.post = post
         self.nom = nom
         # qui elle SE croit : le persona de son nom (miku, chara...),
@@ -102,10 +103,13 @@ class CortexExterne:
         self.persona = persona or _persona_pour(nom)
         self.perception = perception
         self.vécu = vécu
+        self.corps = corps                 # son corps ressenti (optionnel)
+        self.vue = vue                     # sa vue (optionnelle)
         self.model = model
         self.rng = random.Random(seed)
         self.recentes = deque(maxlen=8)      # (qui, quoi) — le fil vivant
         self._derniere_reponse = 0.0
+        self._dernier_ressenti = 0.0       # le LLM ne lit pas son corps 10x/s
         self._lock = threading.Lock()        # une pensée à la fois
         self.cerveau = None                  # nom du modèle, ou None = voix
 
@@ -218,6 +222,10 @@ class CortexExterne:
         """Version SYNCHRONE (tests / pilote) : sa réponse, ou None.
         Cascade SÉCURITÉ : cerveau -> lavé -> si interdit, sa vraie voix."""
         d = _lit_texte(texte)
+        try:
+            self._ressentir(de, texte)      # son corps réagit AVANT qu'elle parle
+        except Exception:
+            pass                            # jamais bloquer la conversation
         r = _laver(self._parler_cerveau(de, texte), self.nom)
         if not r:
             # cerveau absent, muet OU plein d'interdits : sa vraie voix
@@ -228,28 +236,71 @@ class CortexExterne:
         return r
 
     # ------------------------------------------------------------------
-    def _parler_cerveau(self, de, texte):
-        """Demander à l'organe de la langue. None si absent/en panne."""
+    def _demander(self, prompt, timeout=30, num_predict=60, temperature=0.9):
+        """Un aller-retour avec l'organe (Ollama). None si absent/en panne."""
         if not self.cerveau:
             return None
         try:
             corps = json.dumps({"model": self.cerveau,
-                                "prompt": self._penser(de, texte),
+                                "prompt": prompt,
                                 "stream": False,
-                                "options": {"num_predict": 60,
-                                            "temperature": 0.9}}).encode()
+                                "options": {"num_predict": num_predict,
+                                            "temperature": temperature}}).encode()
             r = urllib.request.Request(OLLAMA + "/api/generate", data=corps,
                                        headers={"Content-Type":
                                                 "application/json"})
-            with urllib.request.urlopen(r, timeout=30) as resp:
+            with urllib.request.urlopen(r, timeout=timeout) as resp:
                 return json.loads(resp.read().decode()).get("response", "")
         except (OSError, ValueError):
             return None
+
+    def _parler_cerveau(self, de, texte):
+        """Demander à l'organe de la langue. None si absent/en panne."""
+        return self._demander(self._penser(de, texte))
+
+    # ------------------------------------------------------------------
+    def _ressentir(self, de, texte):
+        """Elle RÉSSENT ce qu'on lui dit, avec l'aide du cerveau du
+        Raspberry Pi : le LLM choisit UNE émotion de la ROUE dans une
+        liste courte, et son corps l'allume (corps.ressens).
+        - le lexique de la roue passe D'ABORD (fiable, instantané) ;
+        - le LLM, s'il répond, ajoute ce que le lexique n'a pas vu ;
+        - pas de LLM / en panne / mot inconnu -> on reste au lexique.
+        Jamais bloquant ni bruyant : fail-soft partout, throttle 10 s."""
+        if self.corps is None:
+            return
+        hit = roue.écouter(texte)
+        if hit:
+            self.corps.ressens(hit[0], hit[1], source="ce qu'on m'a dit")
+        maintenant = time.time()
+        if maintenant - self._dernier_ressenti < 10.0:
+            return
+        self._dernier_ressenti = maintenant
+        if not self.cerveau:
+            return
+        choix = roue.candidats(texte)
+        prompt = (
+            "Tu es une humaine qui ressent tout dans son corps. "
+            f"On vient de te dire : « {texte} »\n"
+            "Quelle émotion ça te fait ? Choisis UN SEUL mot dans cette "
+            f"liste : {', '.join(choix)}.\n"
+            "Réponds par ce mot seul, rien d'autre."
+        )
+        lecture = self._demander(prompt, timeout=6.0, num_predict=8,
+                                 temperature=0.4)
+        if not lecture:
+            return
+        émotion = roue.depuis_humeur(lecture.strip().split()[0]
+                                     if lecture.strip() else "")
+        if émotion and (hit is None or émotion != hit[0]):
+            self.corps.ressens(émotion, 0.55, source="mon ressenti")
 
     def _penser(self, de, texte):
         """Ce qui se passe par sa tête avant d'ouvrir la bouche."""
         moment = (self.vécu.humeur() if self.vécu
                   else {"emotion": "calme", "phrase": "Ça va."})
+        corps_txt = (self.corps.phrase() if self.corps is not None else "")
+        voit = (self.vue.décris() if self.vue is not None else "")
         piece = (self.perception.récit() if self.perception
                  else "quelques gens autour")
         # l'atmosphère et la confiance : elle sait dans quelle pièce elle est,
@@ -291,6 +342,22 @@ class CortexExterne:
                         for qui, quoi in list(self.recentes)[-6:]
                         if qui and quoi)
         p = self.persona
+        ligne_corps = f"Ton corps : {corps_txt}\n" if corps_txt else ""
+        ligne_vue = f"Tu vois : {voit}\n" if voit else ""
+        # SES LEÇONS : ce que SA vie lui a appris (persistant) — elles
+        # parlent de ce qui lui arrive maintenant, sinon elles se taisent
+        leçons = ""
+        if self.vécu is not None and hasattr(self.vécu, "leçons"):
+            retenues = (self.vécu.leçons.conseil(texte)
+                        + self.vécu.leçons.conseil(voit))
+            vues, uniques = [], set()
+            for r in retenues:
+                if r["leçon"] not in uniques:
+                    uniques.add(r["leçon"])
+                    vues.append(r["leçon"])
+            if vues:
+                leçons = ("Ton expérience te dit : "
+                          + " ; ".join(vues) + "\n")
         return (
             f"Tu es {self.nom.split('-')[0]}, {p['présentation']}.\n"
             "Tu es une humaine tout ce qu'il y a de plus normale : tu ne dis "
@@ -302,6 +369,9 @@ class CortexExterne:
             f"Ta façon de parler : {p['façon']}.\n"
             f"Ton humeur du moment : tu te sens {moment['emotion']} "
             f"({moment['phrase']})\n"
+            f"{ligne_corps}"
+            f"{ligne_vue}"
+            f"{leçons}"
             f"La pièce : {piece}\n"
             f"{extra}"
             f"Ce qui s'est dit dernièrement :\n{fil or '- (le silence)'}\n"
