@@ -11,6 +11,8 @@ Sert :
     AUCUNE pose pré-faite : le mouvement vient des paramètres appris.
   - /vecu  : son humeur du moment et ses derniers souvenirs (Miku se
     croit humaine — c'est son vécu, jamais celui d'un laboratoire).
+  - /corps : ce que son CORPS RESSENT (interoception) — zones allumées
+    (gorge, ventre, mains...), émotion dominante, phrase 1re personne.
   - /social : sa tête sociale (qui est là, ses liens, affinités, ce
     qu'elle se dit de la pièce) — s'active avec --post 7310.
 
@@ -51,6 +53,7 @@ import numpy as np
 from miku.body.physics import (PlanarBody, Terrain, StairsTerrain,
                                SlopeTerrain, BumpyTerrain)
 from miku.body.motor import MotorSkills
+from miku.mind.corps import CorpsRessenti, TeeVécu
 from miku.mind.cortex import CortexExterne
 from miku.mind.experience import Vécu
 from miku.social.miku_link import MikuLinkPost
@@ -395,6 +398,7 @@ class PoseSource:
 SOURCE = None
 SOCIAL = None                  # sa tête sociale (None sans --post)
 CORTEX = None                  # sa langue (None sans --cortex)
+CORPS = None                   # son corps ressenti (interoception)
 CARTE = None                   # sa carte mentale du monde 3D
 MISSIONS = None                # ses missions (fast food, rangement...)
 ENTRAIDE = None                # son équipe : secourir, guider, appeler
@@ -465,6 +469,10 @@ class Handler(BaseHTTPRequestHandler):
                    "souvenirs": [e["recit"] for e in SOURCE.vécu.derniers(3)]}
             return self._send(200, "application/json",
                               json.dumps(msg, ensure_ascii=False).encode())
+        if p == "/corps":                    # ses sensations du moment
+            return self._send(200, "application/json",
+                              json.dumps(CORPS.état(),
+                                         ensure_ascii=False).encode())
         if p == "/social":                   # ce qu'elle vit AUSSI là-bas
             if SOCIAL is None:
                 return self._send(200, "application/json",
@@ -548,7 +556,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     Sur un RASPBERRY PI qui fait tourner le cerveau pendant qu'Unity
     tourne sur le PC : --host 0.0.0.0 OUVERT UNIQUEMENT sur ton Wi-Fi
     de confiance — la porte reste verrouillée par défaut."""
-    global MODEL, SOURCE, SOCIAL, CORTEX, CARTE, MISSIONS, ENTRAIDE
+    global MODEL, SOURCE, SOCIAL, CORTEX, CORPS, CARTE, MISSIONS, ENTRAIDE
     if model:
         MODEL = model
     host = host or "127.0.0.1"
@@ -556,6 +564,11 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
     SOCIAL = None
     CORTEX = None
     MISSIONS = None
+    # son CORPS RESSENTI : une pelure (TeeVécu) autour du Vécu fait que
+    # TOUT ce qu'elle vit (physique, missions, social, coop) se sent aussi
+    # dans son corps — et GET /corps le rend lisible par le HUD Unity.
+    CORPS = CorpsRessenti(nom=nom, vécu=SOURCE.vécu)
+    SOURCE.vécu = TeeVécu(SOURCE.vécu, CORPS)
     CARTE = CarteMentale()
     CARTE.moi_nom = nom             # elle ne se comptera pas elle-même
     if post_port:
@@ -578,6 +591,9 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
                             diffuser=post.broadcast, perception=SOCIAL)
         post.on("chat", lambda m, c: ENTRAIDE.écouter(
             m.get("de") or m.get("agent", "?"), m.get("texte", "")))
+        # ce qu'on lui dit résonne dans son corps (lexique de la roue)
+        post.on("chat", lambda m, c: CORPS.entendre(
+            m.get("texte", ""), m.get("de") or m.get("agent", "?")))
 
         def _lit_monde(msg, conn=None):
             CARTE.update(msg, ma_position={"x": SOURCE.monde_x, "y": 0.0})
@@ -615,7 +631,7 @@ def serve(port=8080, model=None, terrain=None, post_port=0, cortex="",
         # et SA LANGUE, si demandé : --cortex (auto) ou --cortex modele
         if cortex:
             CORTEX = CortexExterne(post, nom=nom, perception=SOCIAL,
-                                   vécu=SOURCE.vécu,
+                                   vécu=SOURCE.vécu, corps=CORPS,
                                    model=(None if cortex == "auto"
                                           else cortex))
             CORTEX.start()
