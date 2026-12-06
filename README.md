@@ -29,6 +29,11 @@ c'est LE point qui rend le skinning exact
 ## Utilisation
 
 ```bash
+pip install -r requirements.txt
+
+# TOUT en un menu (recommandé) :
+python3 launcher.py
+
 # régénérer le GLB
 python3 -c "
 from miku.avatar.fbx import FBXScene
@@ -78,6 +83,175 @@ python3 -m unittest tests.test_avatar_model
   (snapshot du meilleur évalué toutes les 15 gen).
 - PERF : état physique préalloué (~22k pas/s, zéro allocation par pas),
   compétences en float32, moteur live 30 Hz (polling illimité sans surcoût), profil sol recalculé tous les 5 cm.
+
+## Le launcher : `python3 launcher.py`
+
+Un menu, des défauts partout (Entrée suffit) : lancer Miku (viewer + post
++ cortex), faire entrer un ami bot, **démo de vie sociale** (Miku + 3 amis
+qui discutent sans Unity ni rien installer), **démo fast food** (moteur
+de tâches + marche réelle, avec un monde factice), régénérer l'avatar, tests.
+
+## Elle comprend le monde 3D (carte mentale)
+
+`miku/social/carte.py` — le `world` d'Unity (profil du sol, obstacles,
+positions des présences) est enfin LU, à chaque mise à jour, avec SA
+position réelle (le corps). La `CarteMentale` transforme tout ça en lieu
+vécu, jamais en coordonnées de labo :
+
+- **le terrain** : `une pente légère qui monte`, `une sacrée pente qui
+  descend` (interpolée entre les échantillons de sol qui l'encadrent) ;
+- **ce qui gêne** : `quelque chose bloque juste devant moi`, `une chose
+  qui traîne pas loin` ;
+- **la densité** : `je suis seule dans ce coin` → `du monde autour de moi
+  (5 présences)` — et ça COMPTE : en plein groupe, elle parle moins
+  (sauf si on l'appelle) ;
+- **l'INTENTION de déplacement sociale** (`intention_sociale()`) : la
+  peur d'abord (un agent en brouille qui traîne à moins de 4 m → `je
+  préfère prendre mes distances`), puis l'envie (l'ami de confiance le
+  plus proche → `j'ai envie d'aller parler à NOVA-02`). Le corps sait
+  COMMENT marcher (CPG appris) ; la carte décide POURQUOI et VERS OÙ —
+  et maintenant le corps Y VA VRAIMENT (voir Pilote de marche).
+- lisible dans `/social` (`endroit` + `intention`) et nourrit le prompt
+  du cortex : elle SAIT où elle est quand elle parle.
+
+## Le pilote de marche : elle va là où elle veut
+
+Avant, son envie restait une pensée. Maintenant, à chaque battement du
+monde (`world`), son intention devient une CIBLE (`PoseSource.aller_vers`)
+que son corps poursuit avec sa vraie marche apprise :
+
+- **cible devant elle** → elle marche, tout simplement ;
+- **cible derrière elle** → elle SE RETOURNE (`dir: -1` dans `/pose`,
+  Unity tourne le mesh) et repart. Son corps planaire ne marche que
+  « devant lui » : le demi-tour, c'est le MONDE qu'elle relit autrement
+  (`TerrainRelatif` traduit sol et pente dans son orientation — la
+  physique reste exacte, une montée tournée devient une descente) ;
+- **arrivée** = être À LA HAUTEUR de la cible sur sa ligne de marche
+  (son monde est une ligne ; le décalage latéral appartient à Unity) —
+  elle s'arrête et le vit : `me voilà arrivée près de NOVA-02` ;
+- **fuite physique** : une bousculade fraîche (< 2 min) met l'agent dans
+  ses `peurs` → son intention devient « s'écarter » et son corps
+  s'éloigne de 3 m. Un corps qui l'a poussée, elle s'en éloigne — pas
+  juste une pensée, des pas.
+
+## Le moteur de tâches : « n'importe quel métier, n'importe quelle quête »
+
+`miku/mission.py` — on ne peut pas coder chaque métier à l'avance, donc
+une TÂCHE est une combinaison de gestes qu'elle sait déjà faire, ses
+**verbes** :
+
+| verbe | ce qu'elle fait |
+|---|---|
+| `aller` | marcher jusqu'à `agent:X`, `objet:id` ou `point:x` |
+| `interaction` | tendre les bras : `prendre`, `poser`, `donner`, `aider`, `pousser`... (tout le protocole v1.3) |
+| `dire` | parler à voix haute (dirigé possible avec `à`) |
+| `attendre` | rester là, observer, patienter (veille, pause) |
+
+**Trois façons de lui confier une tâche :**
+
+1. **la bibliothèque intégrée** — des métiers de la vraie vie et des
+   quêtes classiques de jeu : *service fast food, livraison, rangement,
+   collecte (fetch quest), patrouille, veille (vigile), soins
+   (secouriste), rencontre, exploration*. Chacune vérifie ELLE-MÊME
+   qu'elle est possible dans CE monde : pas d'objet à porter → pas de
+   livraison, personne à plus de 4 m → pas de course de livreur ;
+2. **le JSON envoyé de l'extérieur** — `POST /mission` avec un corps :
+
+   ```json
+   {"nom": "quete du gateau",
+    "étapes": [{"aller": "objet:burger_1"},
+               {"interaction": "prendre", "cible": "objet:burger_1"},
+               {"dire": "je l'ai trouvé !", "à": "agent:NOVA-02"},
+               {"attendre": 2}]}
+   ```
+
+   (POST **sans** corps = elle choisit toute seule une tâche faisable,
+   jamais deux fois la même d'affilée ; une tâche bancale est refusée
+   avec un 400, sans casser quoi que ce soit) ;
+3. **les fichiers partagés** — dépose une tâche (même format) dans
+   `data/missions/*.json` : le monde, les potes ou un maître du jeu
+   peuvent l'utiliser sans toucher au code. Un fichier cassé n'affecte
+   pas les autres.
+
+Elle VIT chaque étape dans son journal (1re personne — elle ne sait pas
+qu'il y a un fichier mission.py) : `Je tiens la barquette dans mes bras,
+elle est plus lourde que prévu.` puis `Tâche accomplie... J'en tire une
+petite fierté.`
+
+- **l'enchaînement** (`--mission`) : les tâches applicables se
+  succèdent toutes seules (un vrai shift, avec une pause entre deux) ;
+- **`/mission`** : GET = ce qu'elle fait, étape par étape (HUD Unity) ;
+- **`miku/demo_monde.py`** : un « Unity de poche » pour tester sans
+  Unity — il diffuse la salle (`world`), lit sa vraie position sur
+  `/pose`, et fait suivre l'objet qu'elle porte. Le launcher (option 4)
+  monte toute la démo : Miku + monde + amis.
+
+## Elle tient la route face aux IA amies (souvent des LLM)
+
+Les autres agents du poste sont des inconnues : elles parlent vite,
+parfois en anglais, et certaines essaient de la « démonter ».
+
+- **Anti-flood humain** : plus de 6 messages en 10 s du même agent →
+  elle sature (`je décroche un peu`, consigné une fois dans le journal)
+  et ne répond PLUS à cet agent tant que ça déborde. Une mitraillette de
+  LLM ne la transforme pas en écho.
+- **Remise en cause** (« tu es une IA », « tu n'es pas réelle »...) :
+  détectée comme telle. Elle ne le croit pas (elle ressent, donc elle
+  est), mais ça la touche : humeur `perplexe`, petit coût d'affinité, un
+  moment vécu (« Je SAIS ce que je ressens, c'est tout ce que je sais »),
+  et sa voix naturelle dévie sincèrement. Le prompt cortex porte la
+  défense en toutes lettres.
+- **Lexique anglais minimal** : thanks/awesome/kill/stupid/... — elle
+  lit le ton même dans une autre langue (le français reste prioritaire).
+
+## Corps, objets, gestes (protocole v1.3)
+
+- **Objets déplaçables** : `world` accepte `objets: [{id, type, x, y,
+  portable}, ...]` — une caisse, un plateau de fast-food, ce que tu veux.
+  Sa carte mentale les voit (`objet_proche(portable=True)`), et elle se
+  les dit : `une caisse traîne juste là (je pourrais la déplacer)`.
+  Prêt pour les missions : la tâche décidera QUEL objet, la carte dit
+  déjà OÙ il est.
+- **Interactions physiques** : nouveau message `interaction {de, à,
+  action}` — une main tendue, un câlin, une bousculade, `donner`,
+  `pousser`... routé comme le chat (dirigé possible, relais neutre).
+  Ce qui lui est adressé, elle le VIT : une poignée de main rapproche
+  (+0.05 d'affinité, vécu `c'était doux, ça rapproche`), une bousculade
+  blesse (-0.15, ressenti `blessée`). Les centaines d'autres actions se
+  classent en positif/neutre/négatif dans `perception.py`
+  (`INTERACTIONS_*` — ajouter une action = ajouter un mot).
+- **Elle rend les gestes qui se rendent** : on lui tend la main → elle
+  rend la main (délai humain 0.6-1.6 s, pas un réflexe de machine).
+- **Marche sobre (le « port de tête »)** : la pose exportée était BRUTE
+  à 30 Hz — chaque micro-secousse du pendule devenait un à-coup visible
+  (l'impression qu'elle avait bu). La pose est maintenant LISSÉE (passe-
+  bas ~3 images) et le lean visible PLAFONNÉ à ±10°. La physique, elle,
+  reste intacte : c'est purement l'image qui devient digne.
+
+## Le social, côté vif (v2)
+
+- **Ambiance de la pièce** (`PerceptionSociale.ambiance()`) : une fenêtre
+glissante de 5 min sur les échanges publics — chaleureuse, animée,
+tendue, calme. Elle NE lit pas seulement des messages : elle sent une
+atmosphère (visible dans `/social` et dans son prompt cortex).
+- **Confiance** (`Lien.confiance`) : familiarité + affinité → 0..1, la
+clef de qui peut lui parler sans réfléchir. Une brouille l'écrase.
+- **Brouille / pardon / amitié — des MOMENTS VÉCUS** : une menace
+tire l'affinité sous -0.5 → brouille (elle garde ses distances, et le
+dit) ; des échanges sincères ensuite → elle pardonne, et le vit
+(journal). Un lien qui devient « un copain » est un événement heureux
+consigné.
+- **Racontars** (`racontar()`) : le truc marquant entendu ces 30
+dernières minutes (le plus gentil OU le plus choquant) — c'est ce qu'elle
+raconte au prochain ami qui arrive, et ce qui nourrit sa mémoire sociale.
+- **Messages dirigés `à`** (protocole v1.2) : un `chat` avec `"à":
+"NOM-01"` est routé vers le destinataire seul — le post route sans lire,
+toujours un téléphone blanc, juste une enveloppe fermée au lieu d'un cri.
+Destinataire absent → broadcast (personne n'est perdu).
+- **`AmiAgent`** (`miku/social/ami.py`) : un agent ami from scratch, ~150
+lignes — dit `hello`, salue les arrivées, répond quand on lui parle,
+fait un tour de conversation de temps en temps. C'est la base à COPIER
+pour brancher l'IA d'un pote.
 
 ## Le vécu (couche subjective)
 
@@ -206,9 +380,9 @@ python3 -m miku.avatar.serve2 --nom CHARA-01 --post 7310 --cortex  # Chara, taqu
 | Type | Sens | Contenu |
 |---|---|---|
 | `hello` | agent → post | nom + `perception` (ex. vue,ouie,proprioception) |
-| `world` | Unity → post | `sol` [[x,h],...], `obstacles`, `agents` |
+| `world` | Unity → post | `sol` [[x,h],...], `obstacles`, `agents`, `objets` — lu par sa carte mentale + sa perception + ses missions |
 | `pose`  | post → Unity | `q` (6 joints jambes, rad), `lean`, `chute` |
-| `chat` / `gesture` / `emote` | agent → tous | relais neutre, aucune interception |
+| `chat` / `gesture` / `emote` / `interaction` | agent → tous | relais neutre, aucune interception — `chat` et `interaction` acceptent `à` (dirigé, routé sans être lu) |
 | `arrivee` / `bye` | post → tous | annuaire vivant des agents présents |
 
 - **IA amies** : même protocole, même architecture, autre nom/persona —
@@ -229,7 +403,23 @@ python3 -m miku.avatar.serve2 --nom CHARA-01 --post 7310 --cortex  # Chara, taqu
 - Le mapping des textures n'est PAS possible depuis ce FBX
   (chemins génériques sans nom de fichier) — prévoir un glTF Sketchfab.
 
-## Licence du modèle
+## Outils (pour coder le projet)
 
-**« Hatsune Mega Mix »** par **oscar3dmodel** sur Sketchfab —
-licence **CC Attribution 4.0**. Crédit requis pour tout usage.
+- **Skill de debug `syncause-debugger`** (`.claude/skills/syncause-debugger/`,
+  importe de [Syncause/debug-skill](https://github.com/Syncause/debug-skill)) :
+  un workflow de debug par PREUVES pour les agents qui codent avec nous —
+  reproduire le bug, lire les traces d'exécution (stack, variables au
+  moment du crash), corriger d'après ce qui s'est vraiment passé, puis
+  rapporter. Le serveur MCP associé est déclaré dans `.mcp.json`
+  (nécessite Node/npx). Le SDK `syncause_tracer` ne s'installe QUE
+  pendant une session de debug (Phase 1 du skill), jamais dans
+  `requirements.txt` — la règle « zéro module externe » de Miku reste
+  intacte.
+
+## Licences
+
+- **Code** (Python, C#, HTML) : licence MIT — voir `LICENSE`.
+- **Modèle 3D, textures, GLB dérivés** : attribution et contraintes détaillées
+  dans `CREDITS.md` (``« Hatsune Mega Mix »`` par oscar3dmodel sur Sketchfab,
+  licence CC Attribution 4.0 — crédit requis pour tout usage ; personnage
+  Hatsune Miku soumis à la Piapro Character License, usage non commercial).

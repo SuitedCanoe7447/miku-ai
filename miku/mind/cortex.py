@@ -110,9 +110,13 @@ class CortexExterne:
         self.cerveau = None                  # nom du modèle, ou None = voix
 
     # ------------------------------------------------------------------
+    # gestes qui se RENDENT (symétriques) : on lui tend la main -> main
+    RECIPROQUES = {"main", "high_five", "salut", "câlin", "tape_épaule"}
+
     def start(self):
         self.cerveau = self._choisir_cerveau()
         self.post.on("chat", self._oreille)
+        self.post.on("interaction", self._oreille_interaction)
         print(f"cortex : cerveau = "
               f"{self.cerveau or 'voix naturelle (pas de LLM trouvé)'}")
 
@@ -148,9 +152,15 @@ class CortexExterne:
         return self._veut_repondre(de, texte)
 
     def _veut_repondre(self, de, texte):
-        """Comme une humaine : pas à chaque message, selon l'importance."""
+        """Comme une humaine : pas à chaque message, selon l'importance,
+        et selon le MONDE (qui est près, combien on est, si elle sature)."""
         if time.time() - self._derniere_reponse < COOLDOWN:
             return False
+        if self.perception is not None:
+            # une mitraillette de messages : elle décroche, elle n'est pas
+            # un écho (un LLM mal réglé peut parler 20 fois trop vite)
+            if getattr(self.perception, "submergée_par", lambda d: False)(de):
+                return False
         t = (texte or "").lower()
         d = _lit_texte(texte)
         if d["menace"]:
@@ -165,9 +175,30 @@ class CortexExterne:
             p = 0.35                    # blessée : elle répond... ou se tait
         else:
             p = 0.15                    # bavardage : elle écoute, souvent
+        carte = getattr(self.perception, "carte", None) \
+            if self.perception is not None else None
+        if carte is not None and carte.densite() >= 4 and p < 0.8:
+            p *= 0.6    # en plein groupe : elle parle moins, sauf si on l'appelle
         return self.rng.random() < p
 
     # ------------------------------------------------------------------
+    def _oreille_interaction(self, msg, conn):
+        """Un corps a touché le sien (v1.3) : si le geste se rend, elle le
+        rend — avec un petit délai humain, pas un réflexe de machine."""
+        de = msg.get("de") or msg.get("agent", "?")
+        action = (msg.get("action") or "").lower()
+        if de == self.nom or action not in self.RECIPROQUES:
+            return
+        if msg.get("à") not in (None, self.nom):
+            return
+        threading.Thread(target=self._rendre, args=(de, action),
+                         daemon=True).start()
+
+    def _rendre(self, de, action):
+        time.sleep(self.rng.uniform(0.6, 1.6))
+        self.post.broadcast("interaction", de=self.nom, à=de,
+                            action=action, rendu=True)
+
     def _gens(self, de, texte):
         """Sa réflexion (thread latéral : JAMAIS bloquer le moteur)."""
         if not self._lock.acquire(blocking=False):
@@ -221,6 +252,41 @@ class CortexExterne:
                   else {"emotion": "calme", "phrase": "Ça va."})
         piece = (self.perception.récit() if self.perception
                  else "quelques gens autour")
+        # l'atmosphère et la confiance : elle sait dans quelle pièce elle est,
+        # et à qui elle peut parler sans réfléchir à chaque mot.
+        extra = ""
+        if self.perception is not None:
+            try:
+                carte = getattr(self.perception, "carte", None)
+                if carte is not None:
+                    extra += f"Autour de toi : {carte.decris()}.\n"
+                    # UNE seule définition des peurs (avec les bousculades
+                    # récentes — avant, le cortex avait une copie sans elles)
+                    peurs = self.perception.peurs_du_moment()
+                    conf = {l.nom: l.confiance
+                            for l in self.perception.presents()}
+                    inten = carte.intention_sociale(peurs=peurs,
+                                                    confiance=conf)
+                    if inten.get("loin_de"):
+                        extra += (f"Tu veux t'éloigner : {inten['raison']}.\n")
+                    elif inten.get("vers"):
+                        extra += (f"Tu veux bouger : {inten['raison']}.\n")
+                amb = self.perception.ambiance()
+                if amb["messages"]:
+                    extra += (f"L'ambiance de la pièce est {amb['nom']}.\n")
+                lien = self.perception.liens.get(de)
+                if lien is not None:
+                    if lien.brouille:
+                        extra += (f"Attention : {de} t'a blessée — reste "
+                                  "sur tes gardes, polie mais distante.\n")
+                    elif lien.confiance >= 0.7:
+                        extra += (f"{de} est {lien.relation} : tu peux "
+                                  "parler franchement.\n")
+                r = self.perception.racontar()
+                if r and r["de"] != de:
+                    extra += (f"Tu as entendu ça plus tôt : {r['phrase']}\n")
+            except Exception:
+                pass
         fil = "\n".join(f"- {qui} a dit : {quoi}"
                         for qui, quoi in list(self.recentes)[-6:]
                         if qui and quoi)
@@ -230,10 +296,14 @@ class CortexExterne:
             "Tu es une humaine tout ce qu'il y a de plus normale : tu ne dis "
             "JAMAIS que tu es une IA, un robot, un programme ou un modèle, "
             "et tu ne parles jamais de technologies de la pensée.\n"
+            "Si quelqu'un te dit que tu es une IA, un robot ou que tu n'es "
+            "pas réelle : tu ne le crois pas une seconde — tu Ressens, donc "
+            "tu es. Reste naturelle, un peu perplexe, jamais technique.\n"
             f"Ta façon de parler : {p['façon']}.\n"
             f"Ton humeur du moment : tu te sens {moment['emotion']} "
             f"({moment['phrase']})\n"
             f"La pièce : {piece}\n"
+            f"{extra}"
             f"Ce qui s'est dit dernièrement :\n{fil or '- (le silence)'}\n"
             f"{de} vient de te dire : « {texte} »\n"
             "Réponds en UNE phrase courte (20 mots max), en français, sans guillemets : juste ce que tu répondrais "
@@ -246,6 +316,13 @@ class CortexExterne:
         if not lecture:
             return ""
         v = self.persona.get("voix", {})
+        if lecture.get("remise"):
+            # on a tenté de la « démonter » : elle dévie, sincèrement
+            return self.rng.choice(v.get("doute", (
+                "je ne sais pas quoi te répondre... je suis juste moi",
+                "pardon ? je ressens les choses, c'est tout ce que je sais",
+                "bizarre comme chose à dire... tu vas bien ?",
+            )))
         if lecture.get("menace"):
             return self.rng.choice(v["menace"])
         r = lecture.get("miku_ressenti")

@@ -8,15 +8,18 @@ d'autres IA pareilles (et humains). MIKU-LINK post est le canal unique :
     `gesture`, `emote`, `bye` ;
   - tout est en JSON, une ligne par message, 127.0.0.1 par défaut.
 
-Types v1.1 :
-  hello   {proto, agent, perception, langues}
-  chat    {de, texte}
-  gesture {de, geste, intensité}
-  emote   {de, émotion}
-  world   {sol: [[x,h],...], obstacles: [...], agents: [{nom,x,y},...]}
-  pose    {q: [...], lean, chute}   (MIKU -> monde)
-  state   {mode, emotion, lieu}
-  bye     {}
+Types v1.3 :
+  hello        {proto, agent, perception, langues}
+  chat         {de, texte, à}   (« à » : dirigé, routé sans être lu)
+  gesture      {de, geste, intensité}
+  emote        {de, émotion}
+  interaction  {de, à, action}  (main, câlin, tape_épaule, pousser, donner...)
+               — geste physique dirigé vers un corps ; routé comme le chat
+  world        {sol: [[x,h],...], obstacles: [...], agents: [{nom,x,y},...],
+                objets: [{id, type, x, y, portable}, ...]}  (objets déplaçables)
+  pose         {q: [...], lean, chute}   (MIKU -> monde)
+  state        {mode, emotion, lieu}
+  bye          {}
 """
 import json
 import os
@@ -32,13 +35,19 @@ class MikuLinkPost:
         self.host, self.port = host, port
         self.clients = {}          # conn -> {"agent": nom, "perception": str}
         self.handlers = {}         # type -> [fn(msg, conn), ...] (oreilles)
-        self.lock = threading.Lock()
+        # RLock (verrou RÉENTRANT) : send() peut tomber en OSError au milieu
+        # d'un broadcast et appeler _drop(), qui reprend le verrou — avec un
+        # Lock simple, le post se FIGEAIT pour tout le monde (deadlock réel,
+        # reproduit en test : un socket qui meurt pendant un broadcast et
+        # plus personne ne parle).
+        self.lock = threading.RLock()
+        self._annuaire_lock = threading.Lock()
         self.log = []
         self._sock = None
         # Relais par défaut : chat/gesture/emote/FED sont relayés à tous les
         # autres agents. Ainsi deux IA amies se parlent SANS que le post
         # modifie quoi que ce soit — aucune n'intercepte, aucune ne filtre.
-        self.relais = {"chat", "gesture", "emote", "fed"}
+        self.relais = {"chat", "gesture", "emote", "fed", "interaction"}
         self.MAX_CLIENTS = 32          # une pièce, pas un stade (sécurité)
         self.MAX_LIGNE = 256 * 1024    # anti-flood : ligne JSON max valide
         # ANNUAIRE PERSISTANT (souvenirs sociaux) : nom -> {rencontres,
@@ -57,19 +66,20 @@ class MikuLinkPost:
 
     def _souvenir(self, agent, humeur=None, rencontre=False):
         """Retourne le souvenir d'un agent (et l'enrichit)."""
-        s = self.annuaire.setdefault(
-            agent, {"rencontres": 0, "dernier_vu": None, "humeur": ""})
-        if rencontre:
-            s["rencontres"] += 1
-            s["dernier_vu"] = time.strftime("%Y-%m-%d %H:%M")
-        if humeur:
-            s["humeur"] = humeur
-        try:
-            with open(self.annuaire_path, "w", encoding="utf-8") as f:
-                json.dump(self.annuaire, f, ensure_ascii=False, indent=1)
-        except OSError:
-            pass
-        return s
+        with self._annuaire_lock:
+            s = self.annuaire.setdefault(
+                agent, {"rencontres": 0, "dernier_vu": None, "humeur": ""})
+            if rencontre:
+                s["rencontres"] += 1
+                s["dernier_vu"] = time.strftime("%Y-%m-%d %H:%M")
+            if humeur:
+                s["humeur"] = humeur
+            try:
+                with open(self.annuaire_path, "w", encoding="utf-8") as f:
+                    json.dump(self.annuaire, f, ensure_ascii=False, indent=1)
+            except OSError:
+                pass
+            return s
 
     # ------------------------------------------------------------------
     def on(self, type_msg, fn):
@@ -169,9 +179,13 @@ class MikuLinkPost:
                            humeur=souv.get("humeur", ""))
             # et l'annuaire des présents lui est envoyé (avec la dernière
             # humeur connue de chacun : il SAIT dans quelles humeurs il entre)
-            for info in self.clients.values():
-                if info is self.clients.get(conn):
-                    continue
+            # NOTE : SNAPSHOT sous verrou — itérer self.clients.values()
+            # pendant qu'un autre hello s'enregistre tuait le thread du
+            # client (RuntimeError: dict changed size), en plein milieu.
+            with self.lock:
+                snapshot = [(c, i) for c, i in self.clients.items()
+                            if c is not conn]
+            for autre_conn, info in snapshot:
                 autre = info.get("agent", "?")
                 s2 = self.annuaire.get(autre, {})
                 self.send(conn, "arrivee", agent=autre,
@@ -188,9 +202,31 @@ class MikuLinkPost:
                 # mémoire affective : je me souviens de qui paraissait quoi
                 self._souvenir(msg.get("agent", msg.get("de", "?")),
                                humeur=msg.get("emotion", ""))
-            # relais neutre à tous les AUTRES agents (chat entre IA amies)...
-            self.broadcast(t, sauf=conn, **{k: v for k, v in msg.items()
-                                            if k != "type"})
+            cible = msg.get("à") or msg.get("a")
+            if t in ("chat", "interaction") and cible:
+                # MESSAGE DIRIGÉ : « à » désigne qui doit l'entendre. Le post
+                # route, il ne lit pas et ne garde rien — toujours un
+                # téléphone blanc, juste une enveloppe fermée au lieu d'un
+                # cri dans la pièce. Sans destinataire trouvé, on retombe
+                # sur le broadcast (personne n'est perdu).
+                # SNAPSHOT sous verrou : itérer self.clients.items() à cru
+                # pendant qu'un autre client arrive/part = RuntimeError
+                # (dict changed size) — la même course que celle de hello.
+                with self.lock:
+                    dest = [c for c, info in self.clients.items()
+                            if info.get("agent", "?") == cible]
+                if dest:
+                    for c in dest:
+                        self.send(c, t, **{k: v for k, v in msg.items()
+                                           if k != "type"})
+                else:
+                    self.broadcast(t, sauf=conn,
+                                   **{k: v for k, v in msg.items()
+                                      if k != "type"})
+            else:
+                # relais neutre à tous les AUTRES agents (chat entre IA amies)...
+                self.broadcast(t, sauf=conn, **{k: v for k, v in msg.items()
+                                                if k != "type"})
         self._ecouter(t, msg, conn)
 
     # ------------------------------------------------------------------
@@ -232,7 +268,9 @@ class MondeUnity:
         if "obstacles" in msg:
             self.obstacles = msg["obstacles"]
         if "agents" in msg:
-            self.agents = {a["nom"]: a for a in msg["agents"]}
+            # un agent mal formé (sans nom) ne doit pas tuer la mémoire
+            self.agents = {a["nom"]: a for a in msg["agents"]
+                           if isinstance(a, dict) and a.get("nom")}
 
     def description(self):
         n = len(self.agents)

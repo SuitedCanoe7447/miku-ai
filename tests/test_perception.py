@@ -164,7 +164,9 @@ class TestVécuSocial(unittest.TestCase):
         self.assertEqual(l.humeur, "inquiet")
 
     def test_compliment_vit_dans_le_vecu(self):
-        self.p.on_chat("NOVA-01", "félicitations, tu es incroyable !")
+        # un compliment marquant (2+ mots chaleureux) mérite le journal ;
+        # un simple « hihi » non (voir test_social_plus)
+        self.p.on_chat("NOVA-01", "félicitations, tu es incroyable et magnifique, merci !")
         self.assertIn("gentil", self.vécu.derniers(1)[0]["recit"])
         self.assertEqual(self.vécu.derniers(1)[0]["lieu"], "la pièce")
 
