@@ -208,6 +208,16 @@ class TestCorpsRessenti(unittest.TestCase):
         self.assertEqual(self.corps.zones, {})
         self.assertIsNone(self.corps.dominant())
 
+    def test_tick_horloge_fait_retomber_même_si_on_l_oublie(self):
+        # le bug vu en démo : sans brancher le tick, les zones restaient
+        # figées pour toujours — tick_horloge() utilise l'horloge réelle
+        import time as _t
+        self.corps.ressens("terreur", 1.0)
+        self.corps._dernier_tick = _t.time() - 120.0   # 2 min plus tôt
+        self.corps.tick_horloge()
+        for z, v in self.corps.zones.items():
+            self.assertLess(v, 0.9, f"{z} aurait dû retomber")
+
     def test_la_phrase_est_à_la_première_personne(self):
         self.assertEqual(self.corps.phrase(), "")   # corps calme : silence
         self.corps.ressens("terreur", 0.9)
@@ -255,6 +265,18 @@ class TestTeeVécu(unittest.TestCase):
         e = self.tee.on_episode({"lieu": "chez moi", "pas": 4,
                                  "distance": 2.0, "chute": False})
         self.assertIsNotNone(e)               # le vécu fonctionne toujours
+
+    def test_le_récit_de_corps_est_flushé_sur_le_disque(self):
+        # bug vu en démo : le récit du corps écrit dans la même seconde que
+        # l'épisode restait en mémoire (limiteur d'écriture) — jamais sur disque
+        import json as _json
+        v = self.corps.vécu
+        self.tee.on_episode({"recit": "on m'a confié une tâche",
+                             "emotion": "contente", "valence": 0.3,
+                             "lieu": "le travail"})
+        sur_disque = _json.load(open(v.path, encoding="utf-8"))["entrees"]
+        self.assertTrue(any("Mon corps" in e["recit"] for e in sur_disque),
+                        "le récit de corps doit être sur le disque")
 
     def test_le_tee_délègue_tout_le_reste(self):
         self.assertEqual(len(self.tee.derniers(1)), 0)
