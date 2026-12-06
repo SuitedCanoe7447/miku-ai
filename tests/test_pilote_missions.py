@@ -225,6 +225,21 @@ class TestMissions(unittest.TestCase):
         c = CarteMentale()                   # aucun objet, aucun sol
         self.assertIsNone(g.proposer(c))
 
+    def test_resout_la_casse_na_pas_dimportance(self):
+        # bug vu en combat contre SANS : « agent:sans » abandonnait la
+        # tâche parce que l'agent s'appelle SANS — un auteur de tâche
+        # extérieur ne devinera jamais la casse exacte des noms
+        from miku.mission import résout
+        carte = carte_fastfood()
+        self.assertEqual(résout(carte, "agent:nova-02"),
+                         carte.agents["NOVA-02"])
+        self.assertEqual(résout(carte, "agent:NOVA-02"),
+                         carte.agents["NOVA-02"])
+        carte.objets.append({"id": "Nid_MG42", "type": "os",
+                             "portable": False, "x": 5.0, "y": 0.0})
+        self.assertEqual(résout(carte, "objet:nid_mg42")["x"], 5.0)
+        self.assertIsNone(résout(carte, "agent:personne"))
+
     def test_interaction_hors_de_portee_la_fait_avancer(self):
         # bug vu en démo (Omaha Beach) : l'étape « tirer » hors de portée
         # laissait la mission coincée et son corps dérivait à l'infini

@@ -58,14 +58,23 @@ def _d(a, b):
 def résout(carte, ref):
     """« agent:NOVA-02 » / « objet:caisse_1 » / « point:12.5 » -> position
     dans la carte (None si inconnu OU sans position : on ne marche pas
-    vers le vide)."""
+    vers le vide). La casse du nom n'a pas d'importance (vu en combat :
+    « agent:sans » abandonnait la tâche parce que l'agent s'appelle
+    SANS — un auteur de tâche extérieur ne devinera pas la casse)."""
     genre, _, nom = (ref or "").partition(":")
     p = None
     if genre == "agent":
         p = carte.agents.get(nom)
+        if p is None:
+            bas = nom.lower()
+            for n, pos in carte.agents.items():
+                if n.lower() == bas:
+                    p = pos
+                    break
     elif genre == "objet":
+        bas = nom.lower()
         for o in carte.objets:
-            if o.get("id") == nom:
+            if o.get("id", "").lower() == bas:
                 p = o
                 break
     elif genre == "point":
